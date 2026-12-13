@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableView
 
 from kelid.ui.keytree.delegate import RowDelegate
 from kelid.ui.keytree.model import ROLE_ROW, FlatTreeModel
-from kelid.ui.keytree.tree import MemTree
+from kelid.ui.keytree.tree import TYPES, MemTree
 
 SORT_LIMIT = 300_000  # rebuild in sorted order only up to this many keys (blocks the UI briefly)
 
@@ -18,7 +18,8 @@ class KeyTreeWidget(QTableView):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._tree = MemTree()
+        self._src = self._tree = MemTree()
+        self._sort, self._types = "alpha", set()
         self._model = FlatTreeModel(self._tree, self)
         self._dirty: set[int] = set()
         self.setModel(self._model)
@@ -43,24 +44,44 @@ class KeyTreeWidget(QTableView):
 
     # ---- API used by the browser view
     def clear_keys(self) -> None:
-        self._tree = MemTree()
+        self._src = self._tree = MemTree()
         self._dirty.clear()
         self._model.set_tree(self._tree)
 
     def add_keys(self, keys, types, ttls) -> None:
-        self._dirty |= self._tree.add_keys(keys, types, ttls)
+        if self._tree is self._src:
+            self._dirty |= self._src.add_keys(keys, types, ttls)
+        else:
+            self._src.add_keys(keys, types, ttls)
+            want = [i for i, t in enumerate(types) if not self._types or t in self._types]
+            self._dirty |= self._tree.add_keys([keys[i] for i in want], [types[i] for i in want],
+                                               [ttls[i] for i in want], self._sort == "type")
         if not self._pub.isActive():
             self._pub.start()
 
-    def finish(self) -> bool:
-        """Flush and, for moderate sizes, rebuild in sorted order. Returns True if sorted."""
-        self._publish()
-        if self._tree.total_keys() > SORT_LIMIT:
-            return False
-        self._tree = self._tree.sorted_copy()
+    def apply_view(self, sort: str, types, order: bool) -> bool:
+        """Rebuild the shown tree from the loaded keys: sort mode, type filter, optional ordering.
+
+        Returns True if the shown keys are sorted (only up to SORT_LIMIT keys; blocks the UI briefly).
+        """
+        self._pub.stop()
+        self._sort, self._types = sort, set(types)
+        ordered = order and self._src.total_keys() <= SORT_LIMIT
+        if sort == "alpha" and not self._types and not ordered:
+            self._tree = self._src
+        else:
+            self._tree = self._src.rebuilt(ordered, self._types, sort == "type")
+        self._dirty.clear()
         self._model.set_tree(self._tree)
         self._model.publish({0})
-        return True
+        return ordered
+
+    def finish(self, sort: str, types) -> bool:
+        self._publish()
+        return self.apply_view(sort, types, True)
+
+    def type_counts(self) -> dict:
+        return dict(zip(TYPES, self._src.type_count))
 
     def total_keys(self) -> int:
         return self._tree.total_keys()

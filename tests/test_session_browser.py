@@ -69,7 +69,7 @@ class ManualSession:
 
 
 class FakeBrowser:
-    def __init__(self): self.calls = []; self.keys = []; self.ctrl = None; self.prog = None; self.sorted = True
+    def __init__(self): self.calls = []; self.keys = []; self.ctrl = None; self.prog = None; self.sorted = True; self.counts = {}; self.shown = None
     def __getattr__(self, n):
         def f(*a):
             self.calls.append((n, a))
@@ -78,6 +78,9 @@ class FakeBrowser:
             if n == "set_controls": self.ctrl = a
             if n == "show_progress": self.prog = a
             if n == "finish_keys": return self.sorted
+            if n == "apply_view": self.applied = a; return self.sorted
+            if n == "type_counts": return self.counts
+            if n == "shown_count": return self.shown if self.shown is not None else len(self.keys)
         return f
     def names(self): return [c[0] for c in self.calls]
 
@@ -204,11 +207,77 @@ def test_empty_results_state_and_clear():
     p, v, s = mk()
     s.resolve(INFO)
     s.resolve(ScanPage(0, [], [], [])); s.resolve({0: 4})
-    assert v.calls[[c[0] for c in v.calls].index("show_empty")][1] == ("This database is empty.", False)
+    assert v.calls[[c[0] for c in v.calls].index("show_empty")][1] == ("This database is empty.", "")
     p.on_scan_clicked("user:*"); s.resolve(ScanPage(0, [], [], []))
     name, args = [c for c in v.calls if c[0] == "show_empty"][-1]
-    assert "user:*" in args[0] and args[1] is True
+    assert "user:*" in args[0] and args[1] == "pattern"
     p.on_clear_pattern()
     assert ("set_pattern", ("",)) in v.calls and s.scans[-1] == (0, None)
     s.resolve({0: 4}); s.resolve(ScanPage(0, [b"a"], ["string"], [-1]))
     assert [c for c in v.calls if c[0] == "show_empty"][-1][1][0] != "" and len([c for c in v.calls if c[0] == "show_empty"]) == 2
+
+
+def _loaded(p, v, s, keys=(b"a", b"b", b"c")):
+    s.resolve(INFO)
+    s.resolve(ScanPage(0, list(keys), ["string", "hash", "hash"][:len(keys)], [-1] * len(keys)))
+    s.resolve({0: 4})
+
+
+def test_sort_default_alpha_and_type_mode_shows_chips():
+    p, v, s = mk()
+    _loaded(p, v, s)
+    assert v.calls[[c[0] for c in v.calls].index("finish_keys")][1] == ("alpha", [])
+    n = len(s.scans)
+    v.counts = {"string": 1, "hash": 2}
+    p.on_sort_changed("type")
+    assert v.applied == ("type", [], True) and len(s.scans) == n          # client-side: no rescan
+    assert [c for c in v.calls if c[0] == "set_type_filters"][-1][1] == ([], {"string": 1, "hash": 2}, True)
+    p.on_sort_changed("alpha")
+    assert [c for c in v.calls if c[0] == "set_type_filters"][-1][1][2] is False
+
+
+def test_type_toggle_filters_without_rescan_and_clears_selection():
+    p, v, s = mk()
+    _loaded(p, v, s)
+    p.on_sort_changed("type"); n = len(s.scans)
+    p.on_key_selected(b"b", "hash", -1)
+    p.on_type_toggled("hash", True)
+    assert v.applied == ("type", ["hash"], True) and len(s.scans) == n
+    assert v.calls[-1][0] in ("show_progress", "show_tree") and "clear_value" in v.names()[-8:]
+    p.on_type_toggled("string", True)
+    assert v.applied[1] == ["hash", "string"]
+
+
+def test_filter_hiding_everything_shows_types_empty_state():
+    p, v, s = mk()
+    _loaded(p, v, s)
+    p.on_sort_changed("type"); v.shown = 0
+    p.on_type_toggled("list", True)
+    name, args = [c for c in v.calls if c[0] == "show_empty"][-1]
+    assert "list" in args[0] and args[1] == "types"
+    v.shown = None
+    p.on_empty_action()
+    assert v.applied[1] == [] and v.calls[-1][0] == "show_tree"
+
+
+def test_sort_change_mid_scan_is_not_ordered_and_pattern_rescan_keeps_state():
+    p, v, s = mk()
+    s.resolve(INFO); s.resolve(ScanPage(7, [b"a"], ["string"], [-1]))
+    p.on_sort_changed("type")
+    assert v.applied == ("type", [], False)
+    s.resolve(ScanPage(0, [b"b"], ["hash"], [-1]))
+    assert [c for c in v.calls if c[0] == "finish_keys"][-1][1] == ("type", [])
+    p.on_type_toggled("hash", True)
+    p.on_scan_clicked("x:*")
+    s.resolve({0: 4}) if s.pending else None
+    p.on_stop_clicked()
+    assert [c for c in v.calls if c[0] == "finish_keys"][-1][1] == ("type", ["hash"])
+
+
+def test_db_switch_resets_filters_but_keeps_sort():
+    p, v, s = mk()
+    _loaded(p, v, s)
+    p.on_sort_changed("type"); p.on_type_toggled("hash", True)
+    p.on_db_changed(2)
+    sf = [c for c in v.calls if c[0] == "set_type_filters"][-1][1]
+    assert sf == ([], {}, True)

@@ -51,4 +51,21 @@ QListWidget#sidebar { background: #0F1219; border-right: 1px solid #232837; }
 QListWidget#sidebar::item { padding: 8px 14px; }
 QListWidget#sidebar::item:hover { background: #1B2030; }
 QListWidget#sidebar::item:selected { background: #2A2F5C; border-left: 3px solid #8B93FF; }
+
+QComboBox#sortCombo { min-width: 120px; }
+QWidget#typeChipBar { background: transparent; }
+QPushButton#typeChip { background: transparent; color: #B4BAC8; border: 1px solid #333A4A;
+  border-radius: 12px; padding: 2px 10px; font-size: 12px; min-height: 20px; }
+QPushButton#typeChip:hover { background: #1B2030; border-color: #4A5268; color: #E8EAF0; }
+QPushButton#typeChip:focus { border: 2px solid #A5ABFF; padding: 1px 9px; }
+QPushButton#typeChip:checked { font-weight: 600; }
+QPushButton#typeChip[typ="string"]:checked { color:#7AA7FF; border-color:#7AA7FF; background: rgba(122,167,255,0.16); }
+QPushButton#typeChip[typ="hash"]:checked   { color:#B79CFF; border-color:#B79CFF; background: rgba(183,156,255,0.16); }
+QPushButton#typeChip[typ="list"]:checked   { color:#4FD1C5; border-color:#4FD1C5; background: rgba(79,209,197,0.16); }
+QPushButton#typeChip[typ="set"]:checked    { color:#E6C34D; border-color:#E6C34D; background: rgba(230,195,77,0.16); }
+QPushButton#typeChip[typ="zset"]:checked   { color:#F58BBE; border-color:#F58BBE; background: rgba(245,139,190,0.16); }
+QPushButton#typeChip[typ="stream"]:checked { color:#FF9E64; border-color:#FF9E64; background: rgba(255,158,100,0.16); }
+QPushButton#typeChip[typ="other"]:checked  { color:#9AA1B2; border-color:#9AA1B2; background: rgba(154,161,178,0.16); }
+QPushButton#typeChip:checked:focus { border: 2px solid #A5ABFF; }
+QPushButton#typeChip:disabled { color:#6B7384; border-color:#232837; }
 """

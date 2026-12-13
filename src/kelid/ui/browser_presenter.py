@@ -18,11 +18,17 @@ class BrowserView(Protocol):
     def show_connect_error(self, headline: str, detail: str) -> None: ...
     def set_server_info(self, text: str) -> None: ...
     def set_controls(self, can_scan: bool, can_stop: bool) -> None: ...
-    def show_empty(self, text: str, can_clear: bool) -> None: ...
+    def show_empty(self, text: str, clear_kind: str) -> None: ...  # clear_kind: "" | "pattern" | "types"
+    def show_tree(self) -> None: ...
+    def set_sort_mode(self, mode: str) -> None: ...  # alpha | type
+    def set_type_filters(self, active: list[str], counts: dict[str, int], visible: bool) -> None: ...
+    def apply_view(self, sort: str, types: list[str], order: bool) -> bool: ...  # True if sorted
+    def type_counts(self) -> dict[str, int]: ...
+    def shown_count(self) -> int: ...
     def set_pattern(self, text: str) -> None: ...
     def reset_keys(self) -> None: ...
     def add_keys(self, keys: list[bytes], types: list[str], ttls: list[int]) -> None: ...
-    def finish_keys(self) -> bool: ...  # True if the view sorted them
+    def finish_keys(self, sort: str, types: list[str]) -> bool: ...  # True if the view sorted them
     def show_progress(self, loaded: int, dbsize: int | None, scanning: bool, note: str) -> None: ...
     def show_scan_error(self, text: str) -> None: ...
     def show_selected(self, text: str) -> None: ...
@@ -85,6 +91,9 @@ class BrowserPresenter:
         self._dbsize: int | None = None
         self._closed = False
         self._vgen = 0         # bumps on every key selection: stale value results are dropped
+        self._sort = "alpha"   # alpha | type: kept across rescans and database switches
+        self._types: set[str] = set()   # active type filters (empty = every type); reset per connection/database
+        self._empty_kind = ""
 
     # ---- events from the view -------------------------------------------------
     def on_opened(self) -> None:
@@ -109,6 +118,23 @@ class BrowserPresenter:
         self._view.set_pattern("")
         self._start_scan()
 
+    def on_sort_changed(self, mode: str) -> None:
+        if mode not in ("alpha", "type") or mode == self._sort:
+            return
+        self._sort = mode
+        self._reapply()
+
+    def on_type_toggled(self, typ: str, on: bool) -> None:
+        self._types.add(typ) if on else self._types.discard(typ)
+        self._reapply()
+
+    def on_clear_type_filters(self) -> None:
+        self._types.clear()
+        self._reapply()
+
+    def on_empty_action(self) -> None:
+        self.on_clear_type_filters() if self._empty_kind == "types" else self.on_clear_pattern()
+
     def on_stop_clicked(self) -> None:
         if self._scanning:
             self._gen += 1
@@ -124,6 +150,7 @@ class BrowserPresenter:
         self._vgen += 1
         self._view.clear_value()
         self._view.set_controls(False, False)
+        self._reset_filters()
         self._events.on_state(self._profile.id, "connecting", f"Switching to DB {db}…")
         self._view.set_connection_state("connecting", f"Switching to DB {db}…")
         gen = self._gen
@@ -180,6 +207,7 @@ class BrowserPresenter:
         self._gen += 1
         gen = self._gen
         self._view.set_controls(False, False)
+        self._reset_filters()
         self._events.on_state(self._profile.id, "connecting", "Connecting…")
         self._view.set_connection_state("connecting", "Connecting…")
         self._watch(self._session.connect(), lambda r: self._on_connected(r, gen))
@@ -239,6 +267,7 @@ class BrowserPresenter:
             self._finish(f"Stopped at {MAX_KEYS:,} keys. Narrow the pattern to see the rest")
         else:
             self._view.show_progress(self._loaded, self._dbsize, True, "")
+            self._push_filters()
             self._request(page.cursor, gen)
 
     def _show_databases(self, databases: dict[int, int], current: int) -> None:
@@ -253,16 +282,56 @@ class BrowserPresenter:
         self._dbsize = result.get(self._session.profile.db, self._dbsize)  # type: ignore[union-attr]
         self._show_databases(result, self._session.profile.db)  # type: ignore[arg-type]
 
+    def _filters_visible(self) -> bool:
+        return self._sort == "type"
+
+    def _push_filters(self) -> None:
+        self._view.set_type_filters(sorted(self._types), self._view.type_counts(), self._filters_visible())
+
+    def _reset_filters(self) -> None:
+        self._types.clear()
+        self._view.set_type_filters([], {}, self._filters_visible())
+
+    def _reapply(self) -> None:
+        """Sort mode or type filter changed: rebuild the shown tree from the loaded keys (no rescan)."""
+        self._view.set_sort_mode(self._sort)
+        if not self._connected:
+            self._push_filters()
+            return
+        ordered = self._view.apply_view(self._sort, sorted(self._types), not self._scanning)
+        self._vgen += 1            # the shown rows changed, so the selection is dropped
+        self._view.show_selected("")
+        self._view.clear_value()
+        self._push_filters()
+        if not self._scanning:
+            self._show_result("" if ordered else "Large result: shown in scan order")
+
+    def _show_result(self, note: str) -> None:
+        shown = self._view.shown_count()
+        if self._types and shown < self._loaded and not note:
+            note = f"{shown:,} shown by the type filter"
+        self._view.show_progress(self._loaded, self._dbsize, False, note)
+        if self._loaded and shown == 0:
+            self._empty_kind = "types"
+            names = ", ".join(sorted(self._types))
+            self._view.show_empty(f"No keys of type {names}\n{self._loaded:,} loaded keys are hidden by the type filter.", "types")
+        elif self._loaded:
+            self._view.show_tree()
+
     def _finish(self, note: str) -> None:
         self._scanning = False
         self._watch(self._session.keyspace(), lambda r, g=self._gen: self._on_keyspace(r, g))
-        sorted_ok = self._view.finish_keys()
+        sorted_ok = self._view.finish_keys(self._sort, sorted(self._types))
         if not note and not sorted_ok:
             note = "Large result: shown in scan order"
-        self._view.show_progress(self._loaded, self._dbsize, False, note)
         self._view.set_controls(True, False)
+        self._push_filters()
         if self._loaded == 0 and not note:
+            self._view.show_progress(0, self._dbsize, False, "")
+            self._empty_kind = "pattern" if self._pattern else ""
             if self._pattern:
-                self._view.show_empty(f"No keys match “{self._pattern}”\nCheck the pattern, or clear it to see every key.", True)
+                self._view.show_empty(f"No keys match “{self._pattern}”\nCheck the pattern, or clear it to see every key.", "pattern")
             else:
-                self._view.show_empty("This database is empty.", False)
+                self._view.show_empty("This database is empty.", "")
+        else:
+            self._show_result(note)

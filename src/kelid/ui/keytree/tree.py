@@ -63,13 +63,18 @@ class MemTree:
         self.type_codes = array("b")
         self.ttls = array("l")
         self.nodes = [_Node(b"", 0, 0)]
+        self.type_count = [0] * len(TYPES)
 
-    def add_keys(self, keys, types=None, ttls=None) -> set:
+    def add_keys(self, keys, types=None, ttls=None, group: bool = False) -> set:
+        """`group` puts every key under a root folder named after its type (the real key stays in the store)."""
         dirty = set()
         nodes, store, d = self.nodes, self.store, self.delim
         for i, key in enumerate(keys):
             node, fid = nodes[0], 0
+            code = _TCODE.get(types[i], 6) if types else 6
             segs = key.split(d) if d else [key]
+            if group:
+                segs.insert(0, TYPES[code].encode())
             for s in segs[:-1]:
                 node.cnt += 1
                 look = node.look
@@ -85,7 +90,8 @@ class MemTree:
                 fid, node = nf, nodes[nf]
             node.cnt += 1
             node.kids.append(~store.add(key))
-            self.type_codes.append(_TCODE.get(types[i], 6) if types else 6)
+            self.type_codes.append(code)
+            self.type_count[code] += 1
             self.ttls.append(ttls[i] if ttls else -1)
             dirty.add(fid)
         return dirty
@@ -119,4 +125,19 @@ class MemTree:
         t = MemTree(self.delim)
         keys = [self.store.get(i) for i in order]
         t.add_keys(keys, [TYPES[self.type_codes[i]] for i in order], [self.ttls[i] for i in order])
+        return t
+
+    def rebuilt(self, order: bool, types: frozenset | set, group: bool) -> "MemTree":
+        """A new tree with only the wanted types, optionally grouped under type folders and sorted."""
+        tc = self.type_codes
+        ids = [i for i in range(self.store.n) if not types or TYPES[tc[i]] in types]
+        if order:
+            ids.sort(key=(lambda i: (tc[i], self.store.get(i))) if group else self.store.get)
+        elif group:
+            ids.sort(key=tc.__getitem__)  # stable: keeps scan order inside a group
+        t = MemTree(self.delim)
+        for lo in range(0, len(ids), 20_000):
+            part = ids[lo:lo + 20_000]
+            t.add_keys([self.store.get(i) for i in part], [TYPES[tc[i]] for i in part],
+                       [self.ttls[i] for i in part], group)
         return t

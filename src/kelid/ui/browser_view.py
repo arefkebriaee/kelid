@@ -3,10 +3,11 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QPlainTextEdit, QPushButton, QSplitter, QStackedWidget, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
+from kelid.ui.keytree.tree import TYPES
 from kelid.ui.keytree.widget import KeyTreeWidget
 
 
@@ -25,6 +26,27 @@ class BrowserView(QWidget):
         self.pattern.setClearButtonEnabled(True)
         self.scan_btn = QPushButton("Scan", objectName="primary")
         self.stop_btn = QPushButton("Stop")
+        self.sort_combo = QComboBox(objectName="sortCombo")
+        self.sort_combo.addItem("Sort: Alphabetic", "alpha")
+        self.sort_combo.addItem("Sort: By type", "type")
+        self.sort_combo.setAccessibleName("Sort keys")
+        self.chip_bar = QWidget(objectName="typeChipBar")
+        chips = QHBoxLayout(self.chip_bar)
+        chips.setContentsMargins(0, 0, 0, 0)
+        chips.setSpacing(6)
+        self.chips: dict[str, QPushButton] = {}
+        for t in TYPES:
+            c = QPushButton(t, objectName="typeChip", checkable=True)
+            c.setProperty("typ", t)
+            c.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            c.setCursor(Qt.CursorShape.PointingHandCursor)
+            c.setAccessibleName(f"Filter {t} keys")
+            c.setToolTip(f"Show only {t} keys (select several to combine; none selected shows every type)")
+            c.toggled.connect(lambda on, t=t: self.presenter.on_type_toggled(t, on))
+            self.chips[t] = c
+            chips.addWidget(c)
+        chips.addStretch(1)
+        self.chip_bar.setVisible(False)
         self.warn = QLabel("TLS verification is off for this server", objectName="warn")
 
         top = QHBoxLayout()
@@ -34,6 +56,7 @@ class BrowserView(QWidget):
         top.addWidget(self.state)
         bar = QHBoxLayout()
         bar.addWidget(self.pattern, 1)
+        bar.addWidget(self.sort_combo)
         bar.addWidget(self.scan_btn)
         bar.addWidget(self.stop_btn)
 
@@ -94,6 +117,7 @@ class BrowserView(QWidget):
         col.addLayout(top)
         col.addWidget(self.warn)
         col.addLayout(bar)
+        col.addWidget(self.chip_bar)
         self.split = QSplitter(Qt.Orientation.Horizontal)
         self.split.addWidget(self.stack)
         self.split.addWidget(value_box)
@@ -138,7 +162,8 @@ class BrowserView(QWidget):
         self.scan_btn.clicked.connect(lambda: self.presenter.on_scan_clicked(self.pattern.text()))
         self.pattern.returnPressed.connect(lambda: self.presenter.on_scan_clicked(self.pattern.text()))
         self.stop_btn.clicked.connect(lambda: self.presenter.on_stop_clicked())
-        self.clear_btn.clicked.connect(lambda: self.presenter.on_clear_pattern())
+        self.clear_btn.clicked.connect(lambda: self.presenter.on_empty_action())
+        self.sort_combo.activated.connect(lambda i: self.presenter.on_sort_changed(self.sort_combo.itemData(i)))
         self.retry_btn.clicked.connect(lambda: self.presenter.on_retry_clicked())
         self.keys.key_selected.connect(lambda k, t, ttl: self.presenter.on_key_selected(k, t, ttl))
         self.keys.folder_selected.connect(lambda n: self.presenter.on_folder_selected(n))
@@ -178,10 +203,36 @@ class BrowserView(QWidget):
         self.pattern.setEnabled(can_scan)
         self.stop_btn.setEnabled(can_stop)
 
-    def show_empty(self, text: str, can_clear: bool) -> None:
+    def show_empty(self, text: str, clear_kind: str) -> None:
         self.empty_label.setText(text)
-        self.clear_btn.setVisible(can_clear)
+        self.clear_btn.setText("Show all types" if clear_kind == "types" else "Clear pattern")
+        self.clear_btn.setVisible(bool(clear_kind))
         self.stack.setCurrentIndex(2)
+
+    def show_tree(self) -> None:
+        self.stack.setCurrentIndex(0)
+
+    def set_sort_mode(self, mode: str) -> None:
+        self.sort_combo.setCurrentIndex(self.sort_combo.findData(mode))
+
+    def set_type_filters(self, active: list[str], counts: dict[str, int], visible: bool) -> None:
+        self.chip_bar.setVisible(visible)
+        for t, c in self.chips.items():
+            n = counts.get(t, 0)
+            c.blockSignals(True)
+            c.setChecked(t in active)
+            c.blockSignals(False)
+            c.setText(f"{t}  {n:,}" if n else t)
+            c.setEnabled(bool(n) or t in active)
+
+    def apply_view(self, sort: str, types: list[str], order: bool) -> bool:
+        return self.keys.apply_view(sort, types, order)
+
+    def type_counts(self) -> dict[str, int]:
+        return self.keys.type_counts()
+
+    def shown_count(self) -> int:
+        return self.keys.total_keys()
 
     def set_pattern(self, text: str) -> None:
         self.pattern.setText(text)
@@ -195,8 +246,8 @@ class BrowserView(QWidget):
     def add_keys(self, keys: list[bytes], types: list[str], ttls: list[int]) -> None:
         self.keys.add_keys(keys, types, ttls)
 
-    def finish_keys(self) -> bool:
-        return self.keys.finish()
+    def finish_keys(self, sort: str, types: list[str]) -> bool:
+        return self.keys.finish(sort, types)
 
     def show_progress(self, loaded: int, dbsize: int | None, scanning: bool, note: str) -> None:
         total = f" of ~{dbsize:,}" if dbsize is not None and not note else ""
