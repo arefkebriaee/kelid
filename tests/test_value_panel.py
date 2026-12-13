@@ -35,7 +35,7 @@ def mk():
 
 def test_string_text_then_modes_are_local():
     p, v, s = mk()
-    p.open(b"k"); assert v.names() == ["show_loading"]
+    p.open(b"k"); assert v.names()[-1] == "show_loading"
     s.ok(ValueHead(b"k", "string", 60, 9)); assert s.log[-1] == ("range", b"k", 0, 9)
     s.ok("سلام".encode()[:8] + b"!")
     assert v.last("show_text")[0] == "سلام!" and v.last("set_controls")[1] == "text"
@@ -79,10 +79,11 @@ def test_hash_pages_with_total_and_more():
     cols, rows, append = v.last("show_table")
     assert cols == ["field", "value"] and rows[1] == ["g", "\\xff"] and not append
     left, badges, more = v.last("set_footer")
-    assert left == "Showing 2 of 1,000" and more and "Order not guaranteed" in badges
+    assert left == "Rows 1–2 of 1,000" and more == "Next 500" and "Order not guaranteed" in badges
     p.on_load_more(); assert s.log[-1] == ("page", b"h", "hash", 17)
     s.ok(Page([[b"z", b"1"]], None, 1000))
-    assert v.last("show_table")[2] is True and v.last("set_footer")[2] == ""
+    assert v.last("set_footer")[2] == "" and v.last("set_pager") == (True,)
+    assert v.last("show_table")[1] == [["z", "1"]] and v.last("set_footer")[0] == "Rows 3–3 of 1,000"
 
 
 def test_zset_and_list_columns():
@@ -123,3 +124,78 @@ def test_copy_formats_and_close():
     p.on_copy("raw"); assert v.last("set_clipboard") == ("a\\xffb",)         # not UTF-8: text clipboard gets escapes
     p.on_copy("key"); assert v.last("set_clipboard") == ("k",)
     p.close(); n = len(v.calls); p.on_mode_changed("raw"); assert len(v.calls) == n
+
+
+def hash_panel(pages):
+    """A hash with the given pages already requested one by one; returns (presenter, view, session)."""
+    p, v, s = mk(); p.open(b"h"); s.ok(ValueHead(b"h", "hash", -1, 99))
+    s.ok(pages[0])
+    for pg in pages[1:]:
+        p.on_load_more(); s.ok(pg)
+    return p, v, s
+
+
+def test_prev_and_next_use_the_cache_without_io():
+    p, v, s = hash_panel([Page([[b"a", b"1"], [b"b", b"2"]], 7, 99), Page([[b"c", b"3"]], 9, 99)])
+    assert v.last("show_table")[1] == [["c", "3"]]
+    n = len(s.log)
+    p.on_prev_page(); assert v.last("show_table")[1] == [["a", "1"], ["b", "2"]] and v.last("set_pager") == (False,)
+    assert v.last("set_footer")[2] == "Next 500"           # page 2 is cached
+    p.on_load_more(); assert v.last("show_table")[1] == [["c", "3"]]
+    p.on_prev_page(); p.on_prev_page()                      # already at the first page: ignored
+    assert len(s.log) == n                                  # never re-reads (SCAN order is not stable)
+
+
+def test_next_past_the_loaded_pages_fetches_once():
+    p, v, s = hash_panel([Page([[b"a", b"1"]], 7, 99)])
+    p.on_load_more(); p.on_load_more(); assert s.log[-1] == ("page", b"h", "hash", 7) and len(s.pending) == 1
+
+
+def test_filter_covers_all_loaded_rows_and_resets():
+    p, v, s = hash_panel([Page([[b"alpha", b"1"], [b"beta", b"2"]], 7, 99), Page([[b"ALPS", b"3"]], None, 99)])
+    n = len(s.log)
+    p.on_filter_changed("alp")
+    assert [r[0] for r in v.last("show_table")[1]] == ["alpha", "ALPS"]
+    left, badges, more = v.last("set_footer")
+    assert left == "2 matches in 3 loaded rows" and "Filter covers loaded rows only" in badges and more == ""
+    p.on_filter_changed("zzz"); assert v.last("show_table")[1] == [] and "No loaded rows match" in v.last("set_footer")[0]
+    p.on_prev_page(); assert v.last("set_pager") == (False,)  # paging is off while filtering
+    p.on_filter_changed(""); assert len(v.last("show_table")[1]) == 1 and len(s.log) == n
+    p.on_filter_changed("beta"); p.open(b"h")
+    assert v.last("set_filter_text") == ("",)
+
+
+def test_filter_then_load_more_reapplies():
+    p, v, s = hash_panel([Page([[b"alpha", b"1"]], 7, 99)])
+    p.on_filter_changed("alp"); assert v.last("set_footer")[2] == "Load 500 more"
+    p.on_load_more(); s.ok(Page([[b"alps", b"2"]], None, 99))
+    assert [r[0] for r in v.last("show_table")[1]] == ["alpha", "alps"]
+
+
+def test_json_mode_is_local_and_validates_once_complete():
+    p, v, s = mk(); p.open(b"k")
+    body = b'{"id":12345678901234567890,"a":1.10,"a":2}'
+    s.ok(ValueHead(b"k", "string", -1, len(body))); s.ok(body)
+    n = len(s.log)
+    p.on_mode_changed("json")
+    text = v.last("show_text")[0]
+    assert '"id": 12345678901234567890' in text and '"a": 1.10' in text and "json" in v.last("show_text")[1]
+    assert "Duplicate keys shown as stored" in v.last("set_footer")[1] and v.last("set_footer")[0].startswith("Valid JSON")
+    assert v.last("set_json_options") == (True, False)
+    p.on_minify_toggled(True); assert v.last("show_text")[0] == '{"id":12345678901234567890,"a":1.10,"a":2}'
+    assert len(s.log) == n
+
+
+def test_json_invalid_keeps_original_text_and_banner():
+    p, v, s = mk(); p.open(b"k"); s.ok(ValueHead(b"k", "string", -1, 7)); s.ok(b'{"a": }')
+    p.on_mode_changed("json")
+    assert v.last("show_text")[0] == '{"a": }' and "Not valid JSON" in v.last("set_banner")[0]
+    assert "line 1, column 7" in v.last("set_banner")[0] and "Invalid JSON" in v.last("set_footer")[1]
+
+
+def test_json_partial_load_is_not_reported_invalid():
+    p, v, s = mk(); size = MAX_STRING_VIEW
+    p.open(b"k"); s.ok(ValueHead(b"k", "string", -1, size)); s.ok(b'{"a": "' + b"x" * (CHUNK - 7))
+    p.on_mode_changed("json")
+    assert "can't be checked until the whole value is loaded" in v.last("set_banner")[0]
+    assert "Partial" in v.last("set_footer")[1] and "Invalid JSON" not in v.last("set_footer")[1]

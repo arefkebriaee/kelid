@@ -5,6 +5,7 @@ import math
 from dataclasses import dataclass
 
 PAGE_ROWS = 500
+MAX_CACHED_ROWS = 100_000      # collection rows kept in memory (the Deduper needs them all)
 
 
 @dataclass
@@ -50,3 +51,12 @@ def format_score(raw: bytes | str | float | int) -> bytes:
     if raw == int(raw) and abs(raw) < 1e17:
         return b"-0" if raw == 0 and math.copysign(1, raw) < 0 else str(int(raw)).encode()
     return repr(raw).encode()
+
+
+def filter_rows(rows: list[list[bytes]], needle: str) -> list[int]:
+    """Indices of rows whose displayed (escaped) text contains ``needle`` (case-insensitive)."""
+    from kelid.domain.decoders import escape_bytes
+    n = needle.casefold()
+    if not n:
+        return list(range(len(rows)))
+    return [i for i, r in enumerate(rows) if any(n in escape_bytes(c).casefold() for c in r)]

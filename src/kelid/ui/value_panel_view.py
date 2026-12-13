@@ -5,16 +5,44 @@ only ever set as plain text (never HTML or Markdown).
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QFont, QFontDatabase
+import re
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QAction, QColor, QFont, QFontDatabase, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QHBoxLayout, QHeaderView, QLabel,
-                               QMenu, QPlainTextEdit, QPushButton, QStackedWidget, QTableWidget,
+                               QLineEdit, QMenu, QPlainTextEdit, QPushButton, QStackedWidget, QTableWidget,
                                QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 from kelid.domain.decoders import ENCODINGS
 
-MODE_LABELS = {"raw": "Raw", "text": "Text", "hex": "Hex"}
+MODE_LABELS = {"raw": "Raw", "text": "Text", "hex": "Hex", "json": "JSON"}
 MONO = ["JetBrains Mono", "DejaVu Sans Mono", "Menlo", "Consolas"]
+
+
+class JsonHighlighter(QSyntaxHighlighter):
+    """Colours JSON tokens of already-formatted text. Plain-text formats only (never HTML)."""
+    RULES = [(re.compile(r'"(?:[^"\\]|\\.)*"(?=\s*:)'), "#7AA7FF", False),      # keys
+             (re.compile(r'(?<=:\s)"(?:[^"\\]|\\.)*"|(?<=[\[,])\s*"(?:[^"\\]|\\.)*"|^\s*"(?:[^"\\]|\\.)*"$'),
+              "#5FD38D", False),                                                          # strings
+             (re.compile(r'(?<![\w"])-?\d[\d.eE+\-]*'), "#FF9E64", False),            # numbers
+             (re.compile(r'\b(?:true|false)\b'), "#B79CFF", False),
+             (re.compile(r'\bnull\b'), "#9AA1B2", True)]
+
+    def __init__(self, doc):
+        super().__init__(doc)
+        self._fmt = []
+        for rx, colour, italic in self.RULES:
+            f = QTextCharFormat()
+            f.setForeground(QColor(colour))
+            f.setFontItalic(italic)
+            self._fmt.append((rx, f))
+
+    def highlightBlock(self, text: str) -> None:
+        if len(text) > 20000:                  # keep very long lines cheap
+            return
+        for rx, f in self._fmt:
+            for m in rx.finditer(text):
+                self.setFormat(m.start(), m.end() - m.start(), f)
 
 
 def _mono() -> QFont:
@@ -46,11 +74,11 @@ class ValuePanelView(QWidget):
         self.mode_buttons: dict[str, QPushButton] = {}
         bar = QHBoxLayout()
         bar.setSpacing(0)
-        for i, m in enumerate(("raw", "text", "hex")):
+        for i, m in enumerate(("raw", "text", "hex", "json")):
             b = QPushButton(MODE_LABELS[m])
             b.setObjectName("segBtn")
             b.setCheckable(True)
-            b.setProperty("pos", "first" if i == 0 else "last" if i == 2 else "mid")
+            b.setProperty("pos", "first" if i == 0 else "last" if i == 3 else "mid")
             b.setAccessibleName(f"{MODE_LABELS[m]} view")
             b.setShortcut(f"Alt+{i + 1}")
             b.clicked.connect(lambda _=False, mode=m: self.presenter.on_mode_changed(mode))
@@ -68,6 +96,13 @@ class ValuePanelView(QWidget):
         self.invis.setAccessibleName("Show invisible characters")
         self.invis.setShortcut("Ctrl+Shift+I")
         self.invis.toggled.connect(lambda on: self.presenter.on_invisible_toggled(on))
+        self.minify = QPushButton("Minify")
+        self.minify.setObjectName("segBtn")
+        self.minify.setProperty("pos", "alone")
+        self.minify.setCheckable(True)
+        self.minify.setAccessibleName("Minify JSON")
+        self.minify.setShortcut("Ctrl+Shift+M")
+        self.minify.toggled.connect(lambda on: self.presenter.on_minify_toggled(on))
         self.copy_btn = QToolButton()
         self.copy_btn.setObjectName("copyBtn")
         self.copy_btn.setText("Copy")
@@ -90,6 +125,7 @@ class ValuePanelView(QWidget):
         tl.addWidget(seg)
         tl.addWidget(self.encoding)
         tl.addStretch(1)
+        tl.addWidget(self.minify)
         tl.addWidget(self.invis)
         tl.addWidget(self.copy_btn)
 
@@ -101,6 +137,8 @@ class ValuePanelView(QWidget):
         self.text.setObjectName("valueEdit")
         self.text.setFont(_mono())
         self.text.setAccessibleName("Value")
+        self._highlighter = JsonHighlighter(self.text.document())
+        self._highlighter.setDocument(None)
         self.table = QTableWidget()
         self.table.setObjectName("pagedTable")
         self.table.setAccessibleName("Value items")
@@ -131,11 +169,33 @@ class ValuePanelView(QWidget):
         self.left = QLabel(objectName="muted")
         self.badges = QLabel(objectName="valueBadges")
         self.more = QPushButton()
-        self.more.setAccessibleName("Load more")
+        self.more.setObjectName("pageBtn")
+        self.more.setAccessibleName("Next page")
+        self.more.setShortcut("Alt+Right")
         self.more.clicked.connect(lambda: self.presenter.on_load_more())
+        self.prev = QPushButton("Previous")
+        self.prev.setObjectName("pageBtn")
+        self.prev.setAccessibleName("Previous page")
+        self.prev.setShortcut("Alt+Left")
+        self.prev.clicked.connect(lambda: self.presenter.on_prev_page())
+        self.prev.hide()
+        self.filter = QLineEdit()
+        self.filter.setObjectName("filterEdit")
+        self.filter.setPlaceholderText("Filter loaded rows")
+        self.filter.setAccessibleName("Filter rows")
+        self.filter.setAccessibleDescription("Case-insensitive match over the rows loaded so far")
+        self.filter.setClearButtonEnabled(True)
+        self.filter.hide()
+        self._filter_timer = QTimer(self)
+        self._filter_timer.setSingleShot(True)
+        self._filter_timer.setInterval(150)
+        self._filter_timer.timeout.connect(lambda: self.presenter.on_filter_changed(self.filter.text()))
+        self.filter.textChanged.connect(lambda _t: self._filter_timer.start())
         foot = QHBoxLayout()
         foot.addWidget(self.left)
         foot.addWidget(self.badges, 1)
+        foot.addWidget(self.filter)
+        foot.addWidget(self.prev)
         foot.addWidget(self.more)
         self.footer = QWidget()
         self.footer.setLayout(foot)
@@ -206,8 +266,10 @@ class ValuePanelView(QWidget):
         self.copy_btn.setEnabled(copyable)
 
     def show_text(self, text: str, flags: list[str]) -> None:
-        self.text.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap if self.mode_buttons["hex"].isChecked()
+        pretty = "json" in flags
+        self.text.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap if self.mode_buttons["hex"].isChecked() or pretty
                                   else QPlainTextEdit.LineWrapMode.WidgetWidth)
+        self._highlighter.setDocument(self.text.document() if pretty else None)
         self.text.setPlainText(text)          # plain text only: stored values are untrusted
         self.stack.setCurrentWidget(self.text)
 
@@ -239,6 +301,24 @@ class ValuePanelView(QWidget):
         self.badges.setText("   ".join(f"[{b}]" for b in badges))
         self.more.setText(more_label)
         self.more.setVisible(bool(more_label))
+
+    def set_json_options(self, visible: bool, minify: bool) -> None:
+        self.minify.setVisible(visible)
+        self.minify.blockSignals(True)
+        self.minify.setChecked(minify)
+        self.minify.blockSignals(False)
+
+    def set_pager(self, can_prev: bool) -> None:
+        self.prev.setVisible(can_prev)
+
+    def set_filter_visible(self, visible: bool) -> None:
+        self.filter.setVisible(visible)
+
+    def set_filter_text(self, text: str) -> None:
+        self._filter_timer.stop()
+        self.filter.blockSignals(True)
+        self.filter.setText(text)
+        self.filter.blockSignals(False)
 
     def set_banner(self, text: str) -> None:
         self.banner.setText(text)

@@ -8,14 +8,15 @@ from __future__ import annotations
 
 from typing import Callable, Protocol
 
-from kelid.domain.decoders import REGISTRY, DecodeOptions, escape_bytes, is_binary, reveal_invisible
+from kelid.domain.decoders import REGISTRY, DecodeOptions, DecodeResult, escape_bytes, is_binary, reveal_invisible
 from kelid.domain.format import describe_ttl, human_size, show_bytes
-from kelid.domain.paging import PAGE_ROWS, Deduper
+from kelid.domain.jsonview import MAX_JSON_BYTES, format_json
+from kelid.domain.paging import MAX_CACHED_ROWS, PAGE_ROWS, Deduper, filter_rows
 from kelid.services.connection_tester import classify_error
 from kelid.services.session import CHUNK, MAX_STRING_VIEW, Session
 
 Watch = Callable[[object, Callable[[object], None]], None]
-STRING_MODES = ["raw", "text", "hex"]
+STRING_MODES = ["raw", "text", "hex", "json"]
 COLUMNS = {"hash": ["field", "value"], "list": ["index", "value"], "set": ["member"], "zset": ["member", "score"]}
 HEX_VIEW_BYTES = 1 << 20      # the hex view shows the first MiB (it is windowed by rows)
 
@@ -30,6 +31,10 @@ class ValuePanelView(Protocol):
     def show_table(self, columns: list[str], rows: list[list[str]], append: bool) -> None: ...
     def set_footer(self, left: str, badges: list[str], more_label: str) -> None: ...  # "" hides the button
     def set_banner(self, text: str) -> None: ...
+    def set_json_options(self, visible: bool, minify: bool) -> None: ...
+    def set_pager(self, can_prev: bool) -> None: ...                 # the "Previous" button
+    def set_filter_visible(self, visible: bool) -> None: ...
+    def set_filter_text(self, text: str) -> None: ...
     def set_clipboard(self, text: str) -> None: ...
 
 
@@ -58,6 +63,11 @@ class ValuePanelPresenter:
         self._loading = False
         self._retyped = False
         self._shown = False
+        self._minify = False
+        self._json: tuple | None = None        # ((len(data), minify), JsonResult)
+        self._page_start = [0]                 # _rows offset where each fetched page begins
+        self._page_idx = 0
+        self._filter = ""
 
     # ---- called by the browser presenter ---------------------------------------
     def open(self, key: bytes, _retyped: bool = False) -> None:
@@ -65,6 +75,7 @@ class ValuePanelPresenter:
         self._reset()
         self._key = key
         self._retyped = _retyped
+        self._view.set_filter_text("")
         self._view.show_loading(show_bytes(key))
         gen = self._gen
         self._watch(self._session.open_value(key), lambda r: self._on_head(r, gen))
@@ -79,6 +90,7 @@ class ValuePanelPresenter:
     def clear(self) -> None:
         self._gen += 1
         self._reset()
+        self._view.set_filter_text("")
         self._view.show_hint()
 
     def close(self) -> None:
@@ -106,10 +118,29 @@ class ValuePanelPresenter:
         if self._typ == "string":
             self._render_string()
         else:
-            self._render_table(replace=True)
+            self._render_table()
+
+    def on_minify_toggled(self, on: bool) -> None:
+        if self._shown and self._typ == "string":
+            self._minify = on
+            self._render_string()
+
+    def on_filter_changed(self, text: str) -> None:
+        if self._shown and self._typ != "string" and text != self._filter:
+            self._filter = text
+            self._render_table()
+
+    def on_prev_page(self) -> None:
+        if self._shown and self._typ != "string" and not self._filter and self._page_idx > 0:
+            self._page_idx -= 1
+            self._render_table()
 
     def on_load_more(self) -> None:
         if not self._shown or self._loading:
+            return
+        if self._typ != "string" and not self._filter and self._page_idx + 1 < len(self._page_start):
+            self._page_idx += 1                     # the next page is already loaded: no I/O
+            self._render_table()
             return
         gen = self._gen
         if self._typ == "string":
@@ -118,7 +149,7 @@ class ValuePanelPresenter:
             self._loading = True
             n = min(CHUNK, self._size - len(self._data), MAX_STRING_VIEW - len(self._data))
             self._watch(self._session.get_range(self._key, len(self._data), n), lambda r: self._on_chunk(r, gen))
-        elif self._cursor is not None:
+        elif self._cursor is not None and len(self._rows) < MAX_CACHED_ROWS:
             self._request_page(self._cursor)
 
     def on_retry(self) -> None:
@@ -212,9 +243,12 @@ class ValuePanelPresenter:
         first = not self._shown
         self._shown = True
         page = result
+        if page.rows and not first:                                   # type: ignore[attr-defined]
+            self._page_start.append(len(self._rows))
         self._rows += page.rows                                       # type: ignore[attr-defined]
+        self._page_idx = len(self._page_start) - 1
         self._cursor, self._total = page.next_cursor, page.total      # type: ignore[attr-defined]
-        self._render_table(replace=first, new=len(page.rows))         # type: ignore[attr-defined]
+        self._render_table()
 
     def _error(self, exc: BaseException) -> None:
         label, message = classify_error(exc)
@@ -232,27 +266,35 @@ class ValuePanelPresenter:
     def _render_string(self) -> None:
         self._header()
         data = self._data
-        if self._mode == "hex":
+        loaded, cap = len(data), min(self._size, MAX_STRING_VIEW)
+        partial = self._size > loaded
+        banner = (f"Showing the first {human_size(loaded)} of {human_size(self._size)}. Copy works on the loaded part only."
+                  if partial else "")
+        jbadges: list[str] = []
+        jnote = ""
+        jflags: list[str] = []
+        if self._mode == "json":
+            res, banner, jbadges, jnote, jflags = self._render_json(data, partial, banner)
+        elif self._mode == "hex":
             from kelid.domain.decoders import HexDecoder
             res = HexDecoder().decode(data[:HEX_VIEW_BYTES], DecodeOptions(hex_rows=HEX_VIEW_BYTES // 16))
         else:
             res = REGISTRY[self._mode].decode(
                 data, DecodeOptions(encoding=self._encoding, show_invisible=self._invisible))
         self._view.set_controls(STRING_MODES, self._mode, self._encoding, self._invisible, True)
-        self._view.show_text(res.text, sorted(res.flags))
-        badges = []
+        self._view.set_json_options(self._mode == "json", self._minify)
+        self._view.set_filter_visible(False)
+        self._view.set_pager(False)
+        self._view.show_text(res.text, sorted(res.flags) + jflags)
+        badges = list(jbadges)
         if is_binary(data[:65536]):
             badges.append("Binary")
-        if not res.ok and self._mode != "hex":
+        if not res.ok and self._mode not in ("hex", "json"):
             badges.append("Invalid bytes shown as \\xNN")
         if "bidi-controls" in res.flags:
             badges.append("Bidi control characters")
-        loaded, cap = len(data), min(self._size, MAX_STRING_VIEW)
-        partial = self._size > loaded
-        self._view.set_banner(
-            f"Showing the first {human_size(loaded)} of {human_size(self._size)}. Copy works on the loaded part only."
-            if partial else "")
-        left = res.note or (f"{loaded:,} bytes" if not partial else f"{loaded:,} of {self._size:,} bytes")
+        self._view.set_banner(banner)
+        left = jnote or res.note or (f"{loaded:,} bytes" if not partial else f"{loaded:,} of {self._size:,} bytes")
         more = ""
         if loaded < cap:
             more = f"Load next {human_size(min(CHUNK, cap - loaded))}"
@@ -260,17 +302,64 @@ class ValuePanelPresenter:
             left += f"  ·  limit {human_size(MAX_STRING_VIEW)}"
         self._view.set_footer(left, badges, more)
 
-    def _render_table(self, replace: bool, new: int | None = None) -> None:
+    def _render_json(self, data: bytes, partial: bool, banner: str):
+        """Returns (DecodeResult-like, banner, badges, footer note, view flags). No I/O."""
+        key = (len(data), self._minify, partial)
+        if self._json is None or self._json[0] != key:
+            self._json = (key, format_json(data, complete=not partial, minify=self._minify))
+        r = self._json[1]
+        n = r.notes
+        if r.ok:
+            text = reveal_invisible(r.text) if self._invisible else r.text
+            badges = ["Valid JSON"] + (["Duplicate keys shown as stored"] if "duplicate-keys" in n else [])
+            note = f"Valid JSON · {r.summary}" + ("  ·  output cut at 2M characters" if r.truncated else "")
+            return DecodeResult(text, True, "", frozenset()), banner, badges, note, ["json"]
+        # not shown as JSON: fall back to the original text, never hide the value
+        fb = REGISTRY["text"].decode(data, DecodeOptions(encoding="utf-8", show_invisible=self._invisible))
+        if r.partial:
+            msg = "JSON can't be checked until the whole value is loaded."
+            return fb, f"{banner} {msg}".strip(), ["Partial"], "", []
+        if "empty" in n:
+            return fb, "", ["Empty value"], "Empty value · not valid JSON", []
+        if "too-large" in n:
+            return fb, f"Too large to format here (over {human_size(MAX_JSON_BYTES)}). Use Raw or Text.", [], "", []
+        e = r.error
+        if "bad-utf8" in n:
+            why = f"Not valid UTF-8 (first bad byte at offset {e.offset:,}), so it can't be read as JSON."  # type: ignore[union-attr]
+        elif "depth" in n:
+            why = f"Not shown as JSON: {e.msg}."                                                      # type: ignore[union-attr]
+        else:
+            why = f"Not valid JSON: {e.msg} at line {e.line}, column {e.col}."                         # type: ignore[union-attr]
+        return fb, f"{why} Showing the original text.", ["Invalid JSON"], "", []
+
+    def _render_table(self) -> None:
         self._header()
         self._view.set_controls(["table"], "table", self._encoding, self._invisible, True)
-        rows = self._rows if replace else self._rows[-(new or 0):]
-        self._view.show_table(COLUMNS[self._typ], [[self._cell(c) for c in r] for r in rows], not replace)
-        total = self._total if self._total is not None else len(self._rows)
+        self._view.set_json_options(False, False)
         self._view.set_banner("")
-        left = f"Showing {len(self._rows):,} of {total:,}" if self._rows or total else "0 items"
-        more = f"Load {PAGE_ROWS} more" if self._cursor is not None else ""
+        total = self._total if self._total is not None else len(self._rows)
+        capped = len(self._rows) >= MAX_CACHED_ROWS and self._cursor is not None
+        more_cursor = self._cursor is not None and not capped
         badges = ["Order not guaranteed"] if self._typ in ("hash", "set") and self._cursor is not None else []
-        self._view.set_footer(left, badges, more)
+        if capped:
+            badges.append(f"Row cache limit {MAX_CACHED_ROWS:,} reached")
+        self._view.set_filter_visible(bool(self._rows) or bool(self._filter))
+        if self._filter:                                       # filter covers every loaded row, no paging
+            idx = filter_rows(self._rows, self._filter)
+            self._view.show_table(COLUMNS[self._typ], [[self._cell(c) for c in self._rows[i]] for i in idx], False)
+            self._view.set_pager(False)
+            left = (f"{len(idx):,} matches in {len(self._rows):,} loaded rows" if idx
+                    else f"No loaded rows match “{self._filter}”")
+            badges.append("Filter covers loaded rows only")
+            self._view.set_footer(left, badges, f"Load {PAGE_ROWS} more" if more_cursor else "")
+            return
+        lo = self._page_start[self._page_idx]
+        hi = self._page_start[self._page_idx + 1] if self._page_idx + 1 < len(self._page_start) else len(self._rows)
+        self._view.show_table(COLUMNS[self._typ], [[self._cell(c) for c in r] for r in self._rows[lo:hi]], False)
+        self._view.set_pager(self._page_idx > 0)
+        left = f"Rows {lo + 1:,}–{hi:,} of {total:,}" if hi > lo else "0 items"
+        has_next = self._page_idx + 1 < len(self._page_start) or more_cursor
+        self._view.set_footer(left, badges, f"Next {PAGE_ROWS}" if has_next else "")
 
     def _cell(self, b: bytes) -> str:
         t = escape_bytes(b)

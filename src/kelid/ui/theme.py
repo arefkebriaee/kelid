@@ -91,6 +91,11 @@ QToolButton#copyBtn { background: #1E232F; border: 1px solid #333A4A; color: #E8
 QToolButton#copyBtn:hover { background: #272D3B; }
 QToolButton#copyBtn:focus { border: 2px solid #A5ABFF; }
 QToolButton#copyBtn:disabled { color: #6B7384; }
+QPushButton#pageBtn { background: #1E232F; border: 1px solid #333A4A; color: #E8EAF0; padding: 3px 12px; min-height: 22px; border-radius: 4px; }
+QPushButton#pageBtn:hover { background: #272D3B; }
+QPushButton#pageBtn:focus { border: 2px solid #A5ABFF; padding: 2px 11px; }
+QPushButton#pageBtn:disabled { color: #6B7384; border-color: #232837; background: transparent; }
+QLineEdit#filterEdit { min-width: 180px; max-width: 180px; padding: 3px 6px; font-size: 12px; }
 QPlainTextEdit#valueEdit { border: none; padding: 8px; selection-background-color: #2A2F5C; selection-color: #E8EAF0; }
 QTableWidget#pagedTable::item:hover { background: #1B2030; }
 
