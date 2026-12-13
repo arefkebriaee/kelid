@@ -237,7 +237,7 @@ class ValuePanelView(QWidget):
         self.footer.setLayout(foot)
 
         col = QVBoxLayout(self)
-        col.setContentsMargins(theme.MARGIN_PANEL, theme.GAP_M, theme.MARGIN_PANEL, theme.GAP_S)
+        col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(theme.GAP_S)
         col.addLayout(head)
         metarow = QHBoxLayout()

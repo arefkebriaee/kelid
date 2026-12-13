@@ -161,10 +161,11 @@ class BrowserView(QWidget):
         self._notice_timer.setInterval(5000)
         self._notice_timer.timeout.connect(lambda: self.notice.clear())
         self.selected_label = QLabel()
+        self.selected_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         ro = QLabel("READ-ONLY")
         ro.setObjectName("readonly")
         foot = QHBoxLayout()
-        foot.setContentsMargins(theme.GAP_L, 4, theme.GAP_L, 4)
+        foot.setContentsMargins(theme.MARGIN_PANEL, theme.GAP_S, theme.MARGIN_PANEL, theme.GAP_S)
         foot.setSpacing(theme.GAP_L)
         ro.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         foot.addWidget(ro, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -183,8 +184,8 @@ class BrowserView(QWidget):
         self.log_view.toggle_button = self.log_btn
         self.log_btn.clicked.connect(lambda: self.log_view.presenter.on_toggle())
         self.log_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        foot.addWidget(self.log_btn)
         foot.addWidget(self.selected_label)
+        foot.addWidget(self.log_btn)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)

@@ -23,7 +23,7 @@ H_BADGE = 22           # read-only, stale, value-type and environment pills
 ROW = 32               # tree, table and list rows
 ROW_SIDEBAR = 36
 HEADER_H = 32          # table header
-STATUSBAR_H = 40       # a 32 px button plus 4 px above and below
+STATUSBAR_H = 48       # a 32 px button plus 8 px above and below
 HANDLE_W = 8           # splitter handles (transparent, a hover colour marks the drag target)
 SCROLL_W = 12
 
