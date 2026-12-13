@@ -4,7 +4,7 @@ import pytest
 
 from kelid.domain.profile import ConnectionProfile
 from kelid.services.command_gate import CommandNotAllowed, check
-from kelid.services.session import ScanPage, Session, SessionInfo
+from kelid.services.session import ScanPage, Session, SessionInfo, ValueData
 from kelid.ui.browser_presenter import MAX_KEYS, BrowserPresenter
 
 
@@ -60,6 +60,7 @@ class ManualSession:
     def connect(self): return self._f()
     def switch_db(self, db): return self._f()
     def keyspace(self): return self._f()
+    def read_value(self, key, typ, ttl): self.reads = getattr(self, "reads", []) + [(key, typ)]; return self._f()
     def scan_page(self, cursor, match, count): self.scans.append((cursor, match)); return self._f()
     def close(self): self.closed = True
     def resolve(self, value):
@@ -161,3 +162,39 @@ def test_databases_listed_and_refreshed():
     s.resolve(ScanPage(0, [], [], []))          # scan finished -> keyspace refresh requested
     s.resolve({0: 5, 3: 10, 9: 1})
     assert p.ev.calls[-1] == ("dbs", [(0, 5), (3, 10), (9, 1)], 0)
+
+
+def test_gate_allows_value_reads_only():
+    for c in ("GETRANGE", "HSCAN", "LRANGE", "ZRANGE", "XRANGE", "SSCAN"):
+        check(c)
+    for c in ("GETSET", "HSET", "LPUSH", "ZADD", "XADD", "GETDEL", "APPEND"):
+        with pytest.raises(CommandNotAllowed):
+            check(c)
+
+
+def test_value_string_json_table_and_stale():
+    p, v, s = mk()
+    s.resolve(INFO); s.resolve(ScanPage(0, [], [], [])); s.resolve({0: 4})
+    p.on_key_selected(b"cfg", "string", -1)
+    assert ("show_value_loading", ("cfg  ·  string",)) in v.calls and s.reads[-1] == (b"cfg", "string")
+    p.on_key_selected(b"h", "hash", 60)                           # newer selection wins
+    s.resolve(ValueData(b"cfg", "string", -1, 7, ["value"], [[b'{"a":1}']]))     # stale: dropped
+    assert "show_text_value" not in v.names()
+    s.resolve(ValueData(b"h", "hash", 60, 2, ["field", "value"], [[b"f", b"v"], [b"g", "سلام".encode()]]))
+    name, args = v.calls[-1]
+    assert name == "show_table_value" and args[1] == ["field", "value"] and args[2][1] == ["g", "سلام"]
+    assert "h  ·  hash  ·  2 items  ·  TTL 60s" == args[0]
+    p.on_key_selected(b"cfg", "string", -1)
+    s.resolve(ValueData(b"cfg", "string", -1, 7, ["value"], [[b'{"a":1}']]))
+    assert v.calls[-1][0] == "show_text_value" and v.calls[-1][1][1] == '{\n  "a": 1\n}' and "JSON" in v.calls[-1][1][2]
+
+
+def test_value_missing_error_other_and_clear():
+    p, v, s = mk()
+    s.resolve(INFO); s.resolve(ScanPage(0, [], [], [])); s.resolve({0: 4})
+    p.on_key_selected(b"gone", "string", 5); s.resolve(ValueData(b"gone", "string", 5, 0, [], [], missing=True))
+    assert v.calls[-1][0] == "show_value_error" and "no longer exists" in v.calls[-1][1][1]
+    p.on_key_selected(b"k", "list", 5); s.resolve(RuntimeError("WRONGTYPE"))
+    assert v.calls[-1][0] == "show_value_error"
+    p.on_key_selected(b"m", "other", 5); assert v.calls[-1][0] == "show_value_error"
+    p.on_folder_selected("a:"); assert v.calls[-1][0] == "clear_value"

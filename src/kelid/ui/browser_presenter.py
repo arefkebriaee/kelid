@@ -1,11 +1,12 @@
 """Presenter for a server's key browser window. Never touches widgets: only calls view methods."""
 from __future__ import annotations
 
+import json
 from typing import Callable, Protocol
 
 from kelid.domain.profile import ConnectionProfile
 from kelid.services.connection_tester import classify_error
-from kelid.services.session import ScanPage, Session, SessionInfo
+from kelid.services.session import MAX_ITEMS, MAX_STRING_BYTES, ScanPage, Session, SessionInfo, ValueData
 
 PAGE_COUNT = 1000
 MAX_KEYS = 1_000_000
@@ -23,6 +24,11 @@ class BrowserView(Protocol):
     def show_progress(self, loaded: int, dbsize: int | None, scanning: bool, note: str) -> None: ...
     def show_scan_error(self, text: str) -> None: ...
     def show_selected(self, text: str) -> None: ...
+    def clear_value(self) -> None: ...
+    def show_value_loading(self, title: str) -> None: ...
+    def show_text_value(self, title: str, text: str, note: str) -> None: ...
+    def show_table_value(self, title: str, columns: list[str], rows: list[list[str]], note: str) -> None: ...
+    def show_value_error(self, title: str, text: str) -> None: ...
 
 
 class BrowserEvents(Protocol):
@@ -43,6 +49,24 @@ def describe_ttl(ttl: int) -> str:
     return "no TTL" if ttl < 0 else f"TTL {ttl}s"
 
 
+def show_bytes(b: bytes) -> str:
+    return b.decode("utf-8", "backslashreplace")
+
+
+def human_size(n: int) -> str:
+    return f"{n:,} B" if n < 1024 else f"{n / 1024:,.1f} KiB" if n < 1 << 20 else f"{n / (1 << 20):,.1f} MiB"
+
+
+def pretty_json(text: str) -> str | None:
+    t = text.lstrip()
+    if not t or t[0] not in "{[":
+        return None
+    try:
+        return json.dumps(json.loads(text), indent=2, ensure_ascii=False)
+    except ValueError:
+        return None
+
+
 class BrowserPresenter:
     def __init__(self, view: BrowserView, session: Session, watch: Watch, profile: ConnectionProfile,
                  events: BrowserEvents | None = None):
@@ -58,6 +82,7 @@ class BrowserPresenter:
         self._loaded = 0
         self._dbsize: int | None = None
         self._closed = False
+        self._vgen = 0         # bumps on every key selection: stale value results are dropped
 
     # ---- events from the view -------------------------------------------------
     def on_opened(self) -> None:
@@ -87,6 +112,8 @@ class BrowserPresenter:
         self._scanning = False
         self._connected = False
         self._view.reset_keys()
+        self._vgen += 1
+        self._view.clear_value()
         self._view.set_controls(False, False)
         self._events.on_state(self._profile.id, "connecting", f"Switching to DB {db}…")
         self._view.set_connection_state("connecting", f"Switching to DB {db}…")
@@ -94,15 +121,50 @@ class BrowserPresenter:
         self._watch(self._session.switch_db(db), lambda r: self._on_connected(r, gen))
 
     def on_key_selected(self, key: bytes, typ: str, ttl: int) -> None:
-        self._view.show_selected(f"{key.decode('utf-8', 'backslashreplace')}    {typ}    {describe_ttl(ttl)}")
+        name = show_bytes(key)
+        self._view.show_selected(f"{name}    {typ}    {describe_ttl(ttl)}")
+        self._vgen += 1
+        if not self._connected or typ == "other":
+            self._view.show_value_error(name, "This key type can't be shown yet" if typ == "other" else "Not connected")
+            return
+        self._view.show_value_loading(f"{name}  ·  {typ}")
+        gen = self._vgen
+        self._watch(self._session.read_value(key, typ, ttl), lambda r: self._on_value(r, gen, name, typ, ttl))
 
     def on_folder_selected(self, name: str) -> None:
+        self._vgen += 1
         self._view.show_selected(name)
+        self._view.clear_value()
 
     def on_closed(self) -> None:
         self._closed = True
         self._gen += 1
         self._session.close()
+
+    def _on_value(self, result: object, gen: int, name: str, typ: str, ttl: int) -> None:
+        if gen != self._vgen or self._closed:
+            return
+        if isinstance(result, BaseException):
+            label, message = classify_error(result)
+            self._view.show_value_error(name, f"Could not read the value ({label}): {message}")
+            return
+        v: ValueData = result  # type: ignore[assignment]
+        if v.missing:
+            self._view.show_value_error(name, "This key no longer exists (it was deleted or expired).")
+            return
+        unit = "" if typ == "string" else " items"
+        title = f"{name}  ·  {typ}  ·  {human_size(v.size) if typ == 'string' else f'{v.size:,}'}{unit}  ·  {describe_ttl(ttl)}"
+        if typ == "string":
+            text = show_bytes(v.rows[0][0])
+            note = f"Showing the first {human_size(MAX_STRING_BYTES)} of {human_size(v.size)}" if v.truncated else ""
+            pj = None if v.truncated else pretty_json(text)
+            if pj is not None:
+                note = "JSON, pretty-printed"
+            self._view.show_text_value(title, pj if pj is not None else text, note)
+        else:
+            rows = [[show_bytes(c) for c in r] for r in v.rows]
+            note = f"Showing the first {MAX_ITEMS:,} of {v.size:,} items" if v.truncated else ""
+            self._view.show_table_value(title, v.columns, rows, note)
 
     # ---- connect ---------------------------------------------------------------
     def _connect(self) -> None:
@@ -138,7 +200,9 @@ class BrowserPresenter:
         self._gen += 1
         self._scanning = True
         self._loaded = 0
+        self._vgen += 1
         self._view.reset_keys()
+        self._view.clear_value()
         self._view.set_controls(False, True)
         self._view.show_progress(0, self._dbsize, True, "")
         self._request(0, self._gen)

@@ -18,6 +18,8 @@ QPushButton#primary { background: #8B93FF; color: #0F1219; border: 1px solid #8B
 QPushButton#primary:disabled { background: #333A4A; color: #6B7384; }
 QListWidget { background: #161A23; border: none; outline: 0; }
 QListWidget::item:selected { background: #2A2F5C; }
+QTableWidget { background: #161A23; border: 1px solid #2A2F3C; gridline-color: #232837; selection-background-color: #2A2F5C; selection-color: #E8EAF0; }
+QHeaderView::section { background: #1B2030; color: #9AA1B2; border: none; border-right: 1px solid #232837; padding: 4px 8px; }
 QTreeWidget { background: #161A23; border: none; outline: 0; }
 QTreeWidget::item { padding: 3px 2px; }
 QTreeWidget::item:selected { background: #2A2F5C; color: #E8EAF0; }

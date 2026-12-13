@@ -35,6 +35,33 @@ class ScanPage:
     ttls: list[int]   # seconds, -1 = no TTL, -2 = gone
 
 
+MAX_STRING_BYTES = 1 << 20   # one MiB of a string value is fetched
+MAX_ITEMS = 500              # items of a collection that are fetched
+
+
+@dataclass
+class ValueData:
+    key: bytes
+    type: str
+    ttl: int                      # seconds, -1 none, -2 gone
+    size: int                     # bytes for a string, item count otherwise
+    columns: list[str]
+    rows: list[list[bytes]]       # a string has one row with one cell
+    truncated: bool = False
+    missing: bool = False
+
+
+def _pairs(flat: list) -> list[list]:
+    """RESP2 flat [a, b, a, b] or RESP3 nested [[a, b], ...] -> [[a, b], ...]."""
+    if flat and isinstance(flat[0], (list, tuple)):
+        return [list(x) for x in flat]
+    return [[flat[i], flat[i + 1]] for i in range(0, len(flat) - 1, 2)]
+
+
+def _score(v) -> bytes:
+    return (repr(v) if isinstance(v, float) else _text(v)).encode()
+
+
 def _text(v) -> str:
     return v.decode("utf-8", "replace") if isinstance(v, (bytes, bytearray)) else str(v)
 
@@ -63,6 +90,9 @@ class Session:
 
     def keyspace(self) -> Future:
         return self._submit(self._keyspace)
+
+    def read_value(self, key: bytes, typ: str, ttl: int) -> Future:
+        return self._submit(self._read_value, key, typ, ttl)
 
     def switch_db(self, db: int) -> Future:
         return self._submit(self._switch_db, db)
@@ -137,6 +167,58 @@ class Session:
                 ms = ms if isinstance(ms, int) else -1
                 ttls.append(ms if ms < 0 else max(1, (ms + 999) // 1000))
         return ScanPage(next_cursor, keys, types, ttls)
+
+    def _read_value(self, key: bytes, typ: str, ttl: int) -> ValueData:
+        x = self._exec
+        n = MAX_ITEMS
+        if typ == "string":
+            size = int(x("STRLEN", key))
+            if size == 0 and not int(x("EXISTS", key)):
+                return ValueData(key, typ, ttl, 0, [], [], missing=True)
+            data = x("GETRANGE", key, 0, MAX_STRING_BYTES - 1)
+            return ValueData(key, typ, ttl, size, ["value"], [[bytes(data)]], size > MAX_STRING_BYTES)
+        if typ == "hash":
+            size = int(x("HLEN", key))
+            rows: list[list[bytes]] = []
+            cursor: int | bytes = 0
+            while len(rows) < n:
+                res = x("HSCAN", key, cursor, "COUNT", n)
+                cursor = int(res[0])
+                body = res[1]
+                rows += [list(p) for p in (list(body.items()) if isinstance(body, dict) else _pairs(list(body)))]
+                if cursor == 0:
+                    break
+            cols = ["field", "value"]
+        elif typ == "list":
+            size = int(x("LLEN", key))
+            rows = [[str(i).encode(), v] for i, v in enumerate(x("LRANGE", key, 0, n - 1))]
+            cols = ["index", "value"]
+        elif typ == "set":
+            size = int(x("SCARD", key))
+            rows = []
+            cursor = 0
+            while len(rows) < n:
+                res = x("SSCAN", key, cursor, "COUNT", n)
+                cursor = int(res[0])
+                rows += [[m] for m in res[1]]
+                if cursor == 0:
+                    break
+            cols = ["member"]
+        elif typ == "zset":
+            size = int(x("ZCARD", key))
+            rows = [[m, _score(sc)] for m, sc in _pairs(list(x("ZRANGE", key, 0, n - 1, "WITHSCORES")))]
+            cols = ["member", "score"]
+        elif typ == "stream":
+            size = int(x("XLEN", key))
+            rows = []
+            for sid, fields in x("XRANGE", key, "-", "+", "COUNT", n):
+                kv = list(fields.items()) if isinstance(fields, dict) else _pairs(list(fields))
+                rows.append([sid, b"  ".join(_text(k).encode() + b"=" + _text(v).encode() for k, v in kv)])
+            cols = ["id", "fields"]
+        else:
+            return ValueData(key, typ, ttl, 0, [], [], missing=typ == "none")
+        return ValueData(key, typ, ttl, size, cols, rows[:n], size > n or len(rows) > n,
+                         missing=size == 0 and not rows)
 
     def _close_client(self) -> None:
         c, self._client = self._client, None
