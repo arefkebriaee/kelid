@@ -14,6 +14,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QHBox
                                QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 from kelid.domain.decoders import ENCODINGS
+from kelid.ui import theme
+from kelid.ui.layout import card, style_combo, style_table
 from kelid.ui.safe_text import plain_labels, plain_tip
 
 MODE_LABELS = {"raw": "Raw", "text": "Text", "hex": "Hex", "json": "JSON"}
@@ -59,6 +61,7 @@ class ValuePanelView(QWidget):
         super().__init__()
         self.presenter = None
         self.setObjectName("valuebox")
+        self.setMinimumSize(theme.MIN_VALUE_W, theme.MIN_VALUE_H)
 
         # header
         self.name_label = QLabel()
@@ -70,55 +73,54 @@ class ValuePanelView(QWidget):
         self.meta_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)   # may shrink on narrow panels
         self.fresh = QLabel(objectName="freshLabel")
         head = QHBoxLayout()
+        head.setSpacing(theme.GAP_S)
         head.addWidget(self.type_label)
         head.addWidget(self.name_label, 1)
 
         # toolbar
         self.mode_buttons: dict[str, QPushButton] = {}
         bar = QHBoxLayout()
-        bar.setSpacing(0)
+        bar.setSpacing(theme.GAP_S // 2)
+        bar.setContentsMargins(0, 0, 0, 0)
         for i, m in enumerate(("raw", "text", "hex", "json")):
             b = QPushButton(MODE_LABELS[m])
             b.setObjectName("segBtn")
             b.setCheckable(True)
-            b.setProperty("pos", "first" if i == 0 else "last" if i == 3 else "mid")
             b.setAccessibleName(f"{MODE_LABELS[m]} view")
             b.setShortcut(f"Alt+{i + 1}")
             b.clicked.connect(lambda _=False, mode=m: self.presenter.on_mode_changed(mode))
             self.mode_buttons[m] = b
             bar.addWidget(b)
-        self.encoding = QComboBox()
+        self.encoding = style_combo(QComboBox())
         self.encoding.setObjectName("encodingCombo")
         self.encoding.setAccessibleName("Text encoding")
+        self.encoding.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.encoding.setMinimumContentsLength(5)
         self.encoding.addItems(ENCODINGS)
         self.encoding.activated.connect(lambda _i: self.presenter.on_encoding_changed(self.encoding.currentText()))
         self.invis = QPushButton("¶ Invisibles")
         self.invis.setObjectName("segBtn")
-        self.invis.setProperty("pos", "alone")
         self.invis.setCheckable(True)
         self.invis.setAccessibleName("Show invisible characters")
         self.invis.setShortcut("Ctrl+Shift+I")
         self.invis.toggled.connect(lambda on: self.presenter.on_invisible_toggled(on))
         self.minify = QPushButton("Minify")
         self.minify.setObjectName("segBtn")
-        self.minify.setProperty("pos", "alone")
         self.minify.setCheckable(True)
         self.minify.setAccessibleName("Minify JSON")
         self.minify.setShortcut("Ctrl+Shift+M")
         self.minify.toggled.connect(lambda on: self.presenter.on_minify_toggled(on))
         self.reload_btn = QPushButton("Reload")
         self.reload_btn.setObjectName("segBtn")
-        self.reload_btn.setProperty("pos", "alone")
         self.reload_btn.setAccessibleName("Reload value")
         self.reload_btn.setToolTip("Read this value from the server again (Shift+F5)")
         self.reload_btn.setShortcut("Shift+F5")
         self.reload_btn.setEnabled(False)
         self.reload_btn.clicked.connect(lambda: self.presenter.on_reload())
-        self.copy_btn = QToolButton()
+        self.copy_btn = QPushButton()
         self.copy_btn.setObjectName("copyBtn")
-        self.copy_btn.setText("Copy")
+        self.copy_btn.setText("Copy ▾")
         self.copy_btn.setAccessibleName("Copy value")
-        self.copy_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(self.copy_btn)
         for label, fmt in (("Copy value (as text)", "raw"), ("Copy as hex", "hex"),
                            ("Copy as escaped string", "escaped"), ("Copy key name", "key")):
@@ -127,18 +129,27 @@ class ValuePanelView(QWidget):
             menu.addAction(act)
         self.copy_btn.setMenu(menu)
         self.toolbar = QWidget(objectName="valueToolbar")
-        tl = QHBoxLayout(self.toolbar)
+        tl = QVBoxLayout(self.toolbar)          # two rows so nothing is squeezed at the minimum pane width
         tl.setContentsMargins(0, 0, 0, 0)
-        tl.setSpacing(8)
+        tl.setSpacing(theme.GAP_S)
+        row1 = QHBoxLayout()
+        row1.setContentsMargins(0, 0, 0, 0)
+        row1.setSpacing(theme.GAP_S)
         seg = QWidget()
         seg.setLayout(bar)
         self.seg = seg
-        tl.addWidget(seg)
-        tl.addWidget(self.encoding)
-        tl.addStretch(1)
-        tl.addWidget(self.minify)
-        tl.addWidget(self.invis)
-        tl.addWidget(self.copy_btn)
+        row1.addWidget(seg)
+        row1.addWidget(self.encoding)
+        row1.addStretch(1)
+        row2 = QHBoxLayout()
+        row2.setContentsMargins(0, 0, 0, 0)
+        row2.setSpacing(theme.GAP_S)
+        row2.addStretch(1)
+        row2.addWidget(self.minify)
+        row2.addWidget(self.invis)
+        row2.addWidget(self.copy_btn)
+        tl.addLayout(row1)
+        tl.addLayout(row2)
 
         self.banner = QLabel(wordWrap=True, objectName="valueBanner")
         self.banner.hide()
@@ -157,7 +168,7 @@ class ValuePanelView(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.verticalHeader().setVisible(False)
         self.table.setAlternatingRowColors(True)
-        self.table.verticalHeader().setDefaultSectionSize(26)
+        style_table(self.table)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setFont(_mono())
         self.msg_title = QLabel(alignment=Qt.AlignmentFlag.AlignCenter, objectName="valueMsgTitle")
@@ -176,6 +187,7 @@ class ValuePanelView(QWidget):
         self.stack = QStackedWidget()
         for w in (self.msg, self.text, self.table):
             self.stack.addWidget(w)
+        self.stack_card = card(self.stack)
 
         # footer
         self.left = QLabel(objectName="muted")
@@ -203,29 +215,41 @@ class ValuePanelView(QWidget):
         self._filter_timer.setInterval(150)
         self._filter_timer.timeout.connect(lambda: self.presenter.on_filter_changed(self.filter.text()))
         self.filter.textChanged.connect(lambda _t: self._filter_timer.start())
-        foot = QHBoxLayout()
-        foot.addWidget(self.left)
-        foot.addWidget(self.badges, 1)
-        foot.addWidget(self.filter)
-        foot.addWidget(self.prev)
-        foot.addWidget(self.more)
+        info = QHBoxLayout()
+        info.setContentsMargins(0, 0, 0, 0)
+        info.setSpacing(theme.GAP_S)
+        info.addWidget(self.left)
+        info.addWidget(self.badges, 1)
+        pager = QHBoxLayout()
+        pager.setContentsMargins(0, 0, 0, 0)
+        pager.setSpacing(theme.GAP_S)
+        pager.addWidget(self.filter, 1)
+        pager.addWidget(self.prev)
+        pager.addWidget(self.more)
+        self.pager_row = QWidget()
+        self.pager_row.setLayout(pager)
+        foot = QVBoxLayout()
+        foot.setContentsMargins(0, 0, 0, 0)
+        foot.setSpacing(theme.GAP_S)
+        foot.addLayout(info)
+        foot.addWidget(self.pager_row)
         self.footer = QWidget()
         self.footer.setLayout(foot)
-        foot.setContentsMargins(0, 0, 0, 0)
 
         col = QVBoxLayout(self)
-        col.setContentsMargins(12, 6, 0, 0)
-        col.setSpacing(6)
+        col.setContentsMargins(theme.MARGIN_PANEL, theme.GAP_M, theme.MARGIN_PANEL, theme.GAP_S)
+        col.setSpacing(theme.GAP_S)
         col.addLayout(head)
         metarow = QHBoxLayout()
         metarow.addWidget(self.meta_label, 1)
         metarow.addWidget(self.fresh)
         metarow.addWidget(self.reload_btn)
         metarow.setContentsMargins(0, 0, 0, 0)
+        metarow.setSpacing(theme.GAP_S)
         col.addLayout(metarow)
         col.addWidget(self.toolbar)
         col.addWidget(self.banner)
-        col.addWidget(self.stack, 1)
+        col.addWidget(self.stack_card, 1)
         col.addWidget(self.footer)
         plain_labels(self)
         self.show_hint()
@@ -333,6 +357,7 @@ class ValuePanelView(QWidget):
         self.badges.setText("   ".join(f"[{b}]" for b in badges))
         self.more.setText(more_label)
         self.more.setVisible(bool(more_label))
+        self._sync_pager_row()
 
     def set_json_options(self, visible: bool, minify: bool) -> None:
         self.minify.setVisible(visible)
@@ -342,9 +367,14 @@ class ValuePanelView(QWidget):
 
     def set_pager(self, can_prev: bool) -> None:
         self.prev.setVisible(can_prev)
+        self._sync_pager_row()
+
+    def _sync_pager_row(self) -> None:
+        self.pager_row.setVisible(not (self.filter.isHidden() and self.prev.isHidden() and self.more.isHidden()))
 
     def set_filter_visible(self, visible: bool) -> None:
         self.filter.setVisible(visible)
+        self._sync_pager_row()
 
     def set_filter_text(self, text: str) -> None:
         self._filter_timer.stop()

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QProgressBar, QSplitter,
+from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QProgressBar, QSizePolicy, QSplitter,
                                QStackedWidget, QVBoxLayout, QWidget)
 
 import html
@@ -12,6 +12,8 @@ from kelid.ui.keytree.tree import TYPES
 from kelid.ui.command_log_view import CommandLogView
 from kelid.ui.keytree.widget import KeyTreeWidget
 from kelid.ui.safe_text import plain_labels
+from kelid.ui import theme
+from kelid.ui.layout import card, style_combo
 from kelid.ui.value_panel_view import ValuePanelView
 
 
@@ -23,8 +25,7 @@ class BrowserView(QWidget):
 
         self.stripe = QFrame()
         self.stripe.setFixedHeight(4)
-        self.pill = QLabel()
-        self.pill.setContentsMargins(10, 2, 10, 2)
+        self.pill = QLabel(objectName="envPill")
         self.server = QLabel()
         self.state = QLabel(objectName="muted")
         self.stale = QLabel(objectName="staleChip")
@@ -34,18 +35,20 @@ class BrowserView(QWidget):
         self.scan_bar.setFixedSize(110, 6)
         self.scan_bar.setAccessibleName("Scan progress")
         self.scan_bar.hide()
-        self.pattern = QLineEdit(placeholderText="Match pattern, e.g. user:*  (Enter to scan)")
+        self.pattern = QLineEdit(placeholderText="Match pattern, e.g. user:*  (Enter to scan)", objectName="patternEdit")
         self.pattern.setClearButtonEnabled(True)
         self.scan_btn = QPushButton("Scan", objectName="primary")
         self.stop_btn = QPushButton("Stop")
-        self.sort_combo = QComboBox(objectName="sortCombo")
-        self.sort_combo.addItem("Sort: Alphabetic", "alpha")
-        self.sort_combo.addItem("Sort: By type", "type")
+        self.sort_combo = style_combo(QComboBox(objectName="sortCombo"))
+        self.sort_combo.addItem("By name", "alpha")
+        self.sort_combo.addItem("By type", "type")
         self.sort_combo.setAccessibleName("Sort keys")
+        self.sort_label = QLabel("Sort", objectName="muted")
+        self.sort_label.setBuddy(self.sort_combo)
         self.chip_bar = QWidget(objectName="typeChipBar")
         chips = QHBoxLayout(self.chip_bar)
         chips.setContentsMargins(0, 0, 0, 0)
-        chips.setSpacing(6)
+        chips.setSpacing(theme.GAP_S)
         self.chips: dict[str, QPushButton] = {}
         for t in TYPES:
             c = QPushButton(t, objectName="typeChip", checkable=True)
@@ -62,13 +65,16 @@ class BrowserView(QWidget):
         self.warn = QLabel("TLS verification is off for this server", objectName="warn")
 
         top = QHBoxLayout()
+        top.setSpacing(theme.GAP_S)
         top.addWidget(self.pill)
         top.addWidget(self.server)
         top.addStretch(1)
         top.addWidget(self.stale)
         top.addWidget(self.state)
         bar = QHBoxLayout()
+        bar.setSpacing(theme.GAP_S)
         bar.addWidget(self.pattern, 1)
+        bar.addWidget(self.sort_label)
         bar.addWidget(self.sort_combo)
         bar.addWidget(self.scan_btn)
         bar.addWidget(self.stop_btn)
@@ -103,7 +109,8 @@ class BrowserView(QWidget):
 
         body = QWidget()
         col = QVBoxLayout(body)
-        col.setContentsMargins(12, 8, 12, 0)
+        col.setContentsMargins(theme.MARGIN_PANEL, theme.GAP_M, theme.MARGIN_PANEL, theme.GAP_M)
+        col.setSpacing(theme.GAP_S)
         col.addLayout(top)
         col.addWidget(self.warn)
         self.banner_text = QLabel(wordWrap=True)
@@ -114,7 +121,8 @@ class BrowserView(QWidget):
         self.banner_stop = QPushButton("Stop")
         self.banner_stop.clicked.connect(lambda: self.presenter.on_stop_reconnect_clicked())
         brow = QHBoxLayout()
-        brow.setContentsMargins(10, 4, 8, 4)
+        brow.setContentsMargins(theme.GAP_M, theme.GAP_S, theme.GAP_M, theme.GAP_S)
+        brow.setSpacing(theme.GAP_S)
         brow.addWidget(self.banner_text, 1)
         brow.addWidget(self.banner_retry)
         brow.addWidget(self.banner_stop)
@@ -130,17 +138,17 @@ class BrowserView(QWidget):
         lcol = QVBoxLayout(left)
         lcol.setContentsMargins(0, 0, 0, 0)
         lcol.setSpacing(0)
-        lcol.addWidget(self.stack, 1)
+        self.keys_card = card(self.stack)
+        lcol.addWidget(self.keys_card, 1)
         lcol.addWidget(self.scan_caption)
         self.split.addWidget(left)
         self.split.addWidget(value_box)
         self.split.setStretchFactor(0, 2)
         self.split.setStretchFactor(1, 3)
         self.split.setChildrenCollapsible(False)
-        self.split.setHandleWidth(1)
+        self.split.setHandleWidth(theme.HANDLE_W)
         self.split.setSizes([520, 760])
-        self.stack.setMinimumWidth(300)
-        value_box.setMinimumWidth(320)
+        left.setMinimumSize(theme.MIN_KEYS_W, theme.MIN_KEYS_H)
         value_box.setObjectName("valuebox")
         col.addWidget(self.split, 1)
         self.log_view = CommandLogView()
@@ -156,9 +164,13 @@ class BrowserView(QWidget):
         ro = QLabel("READ-ONLY")
         ro.setObjectName("readonly")
         foot = QHBoxLayout()
-        foot.setContentsMargins(12, 4, 12, 4)
-        foot.setSpacing(16)
-        foot.addWidget(ro)
+        foot.setContentsMargins(theme.GAP_L, 4, theme.GAP_L, 4)
+        foot.setSpacing(theme.GAP_L)
+        ro.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        foot.addWidget(ro, 0, Qt.AlignmentFlag.AlignVCenter)
+        for lab in (self.info_label, self.progress_label, self.selected_label):   # long text is clipped, never the controls
+            lab.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            lab.setMinimumWidth(0)
         foot.addWidget(self.info_label)
         foot.addWidget(self.progress_label)
         foot.addWidget(self.scan_bar)
@@ -166,11 +178,11 @@ class BrowserView(QWidget):
         foot.addStretch(1)
         self.log_btn = QPushButton("Command log")
         self.log_btn.setObjectName("segBtn")
-        self.log_btn.setProperty("pos", "alone")
         self.log_btn.setAccessibleName("Command log")
         self.log_btn.setToolTip("Show the commands Kelid sent to this server (Ctrl+Shift+L)")
         self.log_view.toggle_button = self.log_btn
         self.log_btn.clicked.connect(lambda: self.log_view.presenter.on_toggle())
+        self.log_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         foot.addWidget(self.log_btn)
         foot.addWidget(self.selected_label)
 
@@ -182,12 +194,13 @@ class BrowserView(QWidget):
         self.vsplit.addWidget(body)
         self.vsplit.addWidget(self.log_view)
         self.vsplit.setChildrenCollapsible(False)
-        self.vsplit.setHandleWidth(1)
+        self.vsplit.setHandleWidth(theme.HANDLE_W)
         self.vsplit.setStretchFactor(0, 3)
         self.vsplit.setStretchFactor(1, 1)
         self.vsplit.setSizes([440, 220])
         outer.addWidget(self.vsplit, 1)
         statusbar = QWidget(objectName="statusbar")
+        statusbar.setMinimumHeight(theme.STATUSBAR_H)
         statusbar.setLayout(foot)
         outer.addWidget(statusbar)
 
@@ -224,7 +237,7 @@ class BrowserView(QWidget):
     def set_identity(self, name: str, env: str, color: str, address: str, tls_unverified: bool) -> None:
         self.stripe.setStyleSheet(f"background: {color};")
         self.pill.setText(env.upper())
-        self.pill.setStyleSheet(f"background: {color}; color: #FFFFFF; border-radius: 9px; font-weight: bold;")
+        self.pill.setStyleSheet(f"background: {color};")
         self.server.setText(f"<b>{html.escape(name)}</b>  <span style='color:#9AA1B2'>{html.escape(address)}</span>")
         self.warn.setVisible(tls_unverified)
 

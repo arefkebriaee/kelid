@@ -9,6 +9,7 @@ from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter,
 from PySide6.QtWidgets import (QLabel, QMainWindow, QMenu, QMessageBox, QSplitter, QStackedWidget,
                                QTreeWidget, QTreeWidgetItem, QWidget)
 
+from kelid.ui import theme
 from kelid.ui.main_window_presenter import ServerRow
 
 _ROLE = Qt.ItemDataRole.UserRole          # server id (server items) / db number (database items)
@@ -24,11 +25,12 @@ class MainWindowView(QMainWindow):
         super().__init__()
         self.presenter = None
         self.resize(1100, 680)
+        self.setMinimumSize(*theme.MIN_WINDOW)
 
         self.sidebar = QTreeWidget()
         self.sidebar.setObjectName("sidebar")
         self.sidebar.setHeaderHidden(True)
-        self.sidebar.setMinimumWidth(220)
+        self.sidebar.setMinimumWidth(theme.MIN_SIDEBAR_W)
         self.sidebar.setIndentation(14)
         self.sidebar.setExpandsOnDoubleClick(False)
         self.sidebar.setUniformRowHeights(False)
@@ -44,6 +46,7 @@ class MainWindowView(QMainWindow):
         split.setStretchFactor(1, 1)
         split.setSizes([280, 820])
         split.setChildrenCollapsible(False)
+        split.setHandleWidth(theme.HANDLE_W)
         self.setCentralWidget(split)
 
         menu = self.menuBar().addMenu("&Servers")

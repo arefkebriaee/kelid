@@ -1,9 +1,12 @@
 """Qt view for the Add/Edit server dialog. Only gets/sets widgets and forwards events."""
 from __future__ import annotations
 
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QGroupBox,
-                               QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGroupBox,
+                               QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
+from kelid.ui import theme
+from kelid.ui.layout import style_combo
 from kelid.domain.profile import ENV_TAGS, RESP_MODES
 from kelid.ui.server_dialog_presenter import ServerForm
 
@@ -17,24 +20,24 @@ class ServerDialogView(QDialog):
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.presenter = None
-        self.setMinimumWidth(560)
+        self.setMinimumSize(*theme.MIN_SERVER_DIALOG)
         self.setModal(True)
 
         self.url = QLineEdit(placeholderText="Paste redis://user:pass@host:6379/0 or rediss://… to fill the form")
         self.url_error = QLabel(objectName="error")
         self.name = QLineEdit(placeholderText="e.g. Production cache")
         self.host = QLineEdit()
-        self.port = QLineEdit()
-        self.db = QLineEdit()
+        self.port = QLineEdit(objectName="shortEdit")
+        self.db = QLineEdit(objectName="shortEdit")
         self.username = QLineEdit(placeholderText="empty = default user")
         self.password = QLineEdit(echoMode=QLineEdit.EchoMode.Password)
-        self.env = QComboBox()
+        self.env = style_combo(QComboBox())
         self.env.addItems(ENV_TAGS)
         self.read_only = QCheckBox("Read-only (recommended)")
         self.color = QLineEdit(placeholderText="#RRGGBB, empty = environment color")
         self.connect_timeout = QLineEdit()
         self.command_timeout = QLineEdit()
-        self.resp = QComboBox()
+        self.resp = style_combo(QComboBox())
         self.resp.addItems(RESP_MODES)
 
         self.tls = QCheckBox("Use TLS")
@@ -53,10 +56,12 @@ class ServerDialogView(QDialog):
         self._tls_widgets: list[QWidget] = [self.tls_ca, self.tls_cert, self.tls_key, self.tls_sni, self.tls_skip]
 
         main = QFormLayout()
+        self._spaced(main)
         main.addRow("URL", self.url)
         main.addRow("", self.url_error)
         main.addRow("Name", self.name)
         host_row = QHBoxLayout()
+        host_row.setSpacing(theme.GAP_S)
         host_row.addWidget(self.host, 3)
         host_row.addWidget(QLabel("Port"))
         host_row.addWidget(self.port, 1)
@@ -71,6 +76,7 @@ class ServerDialogView(QDialog):
 
         tls_box = QGroupBox("TLS")
         tls_form = QFormLayout(tls_box)
+        self._spaced(tls_form)
         tls_form.addRow(self.tls)
         tls_form.addRow("CA file", self._with_browse(self.tls_ca))
         tls_form.addRow("Client cert", self._with_browse(self.tls_cert))
@@ -81,6 +87,7 @@ class ServerDialogView(QDialog):
 
         adv = QGroupBox("Advanced")
         adv_form = QFormLayout(adv)
+        self._spaced(adv_form)
         adv_form.addRow("Connect timeout (s)", self.connect_timeout)
         adv_form.addRow("Command timeout (s)", self.command_timeout)
         adv_form.addRow("Protocol (RESP)", self.resp)
@@ -93,17 +100,33 @@ class ServerDialogView(QDialog):
         self.save_btn.setDefault(True)
         self.cancel_btn = QPushButton("Cancel")
         buttons = QHBoxLayout()
+        buttons.setSpacing(theme.GAP_S)
         buttons.addWidget(self.test_btn)
         buttons.addStretch(1)
         buttons.addWidget(self.cancel_btn)
         buttons.addWidget(self.save_btn)
 
+        body = QWidget()                                  # the form scrolls; the buttons stay in view
+        form = QVBoxLayout(body)
+        form.setContentsMargins(0, 0, theme.GAP_M, 0)
+        form.setSpacing(theme.GAP_L)
+        form.addLayout(main)
+        form.addWidget(tls_box)
+        form.addWidget(adv)
+        form.addWidget(self.status)
+        form.addStretch(1)
+        self.scroll = QScrollArea()
+        self.scroll.setObjectName("formScroll")
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll.setWidget(body)
         root = QVBoxLayout(self)
-        root.addLayout(main)
-        root.addWidget(tls_box)
-        root.addWidget(adv)
-        root.addWidget(self.status)
+        root.setContentsMargins(*(theme.MARGIN_DIALOG,) * 4)
+        root.setSpacing(theme.GAP_L)
+        root.addWidget(self.scroll, 1)
         root.addLayout(buttons)
+        self.resize(theme.MIN_SERVER_DIALOG[0], 780)
 
         # events -> presenter (resolved lazily so the presenter can be attached after construction)
         self.url.textChanged.connect(lambda t: self.presenter.on_url_pasted(t))
@@ -114,6 +137,11 @@ class ServerDialogView(QDialog):
         self.cancel_btn.clicked.connect(lambda: self.presenter.on_cancel_clicked())
         self.rejected.connect(lambda: None)
 
+    @staticmethod
+    def _spaced(form: QFormLayout) -> None:
+        form.setHorizontalSpacing(theme.GAP_M)
+        form.setVerticalSpacing(theme.GAP_M)
+
     def set_presenter(self, presenter) -> None:
         self.presenter = presenter
 
@@ -123,6 +151,7 @@ class ServerDialogView(QDialog):
         w = QWidget()
         lay = QHBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(theme.GAP_S)
         lay.addWidget(edit, 1)
         lay.addWidget(btn)
         self._tls_widgets.append(btn)

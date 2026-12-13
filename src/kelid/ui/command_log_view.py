@@ -6,6 +6,8 @@ from PySide6.QtGui import QAction, QColor, QFont, QFontDatabase, QKeySequence, Q
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu,
                                QPushButton, QStackedWidget, QTableView, QToolButton, QVBoxLayout, QWidget)
 
+from kelid.ui import theme
+from kelid.ui.layout import card, style_table
 from kelid.ui.safe_text import plain_labels
 
 HEAD = ("Time", "Command", "Duration", "Result")
@@ -63,20 +65,19 @@ class CommandLogView(QWidget):
         self.filter.setAccessibleName("Command log filter")
         self.filter.textChanged.connect(lambda t: self.presenter.on_filter_changed(t))
         self.pause = QPushButton("Pause")
-        self.pause.setObjectName("segBtn"); self.pause.setProperty("pos", "alone"); self.pause.setCheckable(True)
+        self.pause.setObjectName("segBtn"); self.pause.setCheckable(True)
         self.pause.toggled.connect(lambda on: self.presenter.on_pause_toggled(on))
         self.clear = QPushButton("Clear")
         self.clear.clicked.connect(lambda: self.presenter.on_clear())
-        self.copy = QToolButton(); self.copy.setObjectName("copyBtn"); self.copy.setText("Copy")
+        self.copy = QPushButton(); self.copy.setObjectName("copyBtn"); self.copy.setText("Copy ▾")
         self.copy.setAccessibleName("Copy commands")
-        self.copy.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(self.copy)
         for label, fmt in (("Copy as redis-cli", "cli"), ("Copy row details", "details")):
             a = QAction(label, self); a.triggered.connect(lambda _=False, f=fmt: self._copy(f)); menu.addAction(a)
         self.copy.setMenu(menu)
         self.count = QLabel(objectName="muted")
         head = QHBoxLayout()
-        head.setSpacing(8)
+        head.setSpacing(theme.GAP_S)
         head.addWidget(self.title)
         head.addWidget(self.filter, 1)
         head.addWidget(self.pause); head.addWidget(self.clear); head.addWidget(self.copy)
@@ -91,7 +92,7 @@ class CommandLogView(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.verticalHeader().hide()
-        self.table.verticalHeader().setDefaultSectionSize(22)
+        style_table(self.table)
         h = self.table.horizontalHeader()
         h.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         for i, w in ((0, 100), (2, 80), (3, 70)):
@@ -103,13 +104,16 @@ class CommandLogView(QWidget):
         eb = QVBoxLayout(); eb.addStretch(1); eb.addWidget(self.empty); eb.addWidget(self.clear_filter, alignment=Qt.AlignmentFlag.AlignCenter); eb.addStretch(1)
         ew = QWidget(); ew.setLayout(eb)
         self.stack = QStackedWidget(); self.stack.addWidget(self.table); self.stack.addWidget(ew)
+        self.stack_card = card(self.stack)
         self.note = QLabel(objectName="muted")
         self.status = QLabel(objectName="muted")
-        foot = QHBoxLayout(); foot.addWidget(self.note, 1); foot.addWidget(self.status)
+        foot = QHBoxLayout(); foot.setSpacing(theme.GAP_S); foot.addWidget(self.note, 1); foot.addWidget(self.status)
 
         col = QVBoxLayout(self)
-        col.setContentsMargins(12, 6, 12, 6)
-        col.addLayout(head); col.addWidget(self.stack, 1); col.addLayout(foot)
+        col.setContentsMargins(theme.MARGIN_PANEL, theme.GAP_S, theme.MARGIN_PANEL, theme.GAP_S)
+        col.setSpacing(theme.GAP_S)
+        col.addLayout(head); col.addWidget(self.stack_card, 1); col.addLayout(foot)
+        self.setMinimumSize(theme.MIN_LOG_W, theme.MIN_LOG_H)
         plain_labels(self)
         QShortcut(QKeySequence("Ctrl+Shift+F"), self, activated=self.filter.setFocus)
         QShortcut(QKeySequence("Ctrl+C"), self.table, activated=lambda: self._copy("cli"))

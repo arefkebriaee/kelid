@@ -29,7 +29,7 @@ def format_ttl(ttl: int) -> str:
 
 
 class RowDelegate(QStyledItemDelegate):
-    ROW_H = 26
+    ROW_H = 32                       # theme.ROW
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -51,23 +51,28 @@ class RowDelegate(QStyledItemDelegate):
         r = opt.rect
         p.save()
         if opt.state & QStyle.StateFlag.State_Selected:
-            p.fillRect(r, QColor(SEL))
-            p.fillRect(QRect(r.left(), r.top(), 3, r.height()), QColor(BAR))
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(QColor(BAR))
+            p.setBrush(QColor(SEL))
+            p.drawRoundedRect(r.adjusted(4, 2, -4, -2), 8, 8)
         elif opt.state & QStyle.StateFlag.State_MouseOver:
-            p.fillRect(r, QColor(HOVER))
-        right = r.right() - 8
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(HOVER))
+            p.drawRoundedRect(r.adjusted(4, 2, -4, -2), 8, 8)
+        right = r.right() - 12
         vc = Qt.AlignmentFlag.AlignVCenter
         if is_folder:
             p.setFont(self.fs)
             txt = f"{count:,}"
             w = p.fontMetrics().horizontalAdvance(txt)
-            pr = QRect(right - w - 12, r.top() + 5, w + 12, r.height() - 10)
+            pr = QRect(right - w - 14, r.top() + 5, w + 14, r.height() - 10)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(PILL))
-            p.drawRoundedRect(pr, 8, 8)
+            p.drawRoundedRect(pr, pr.height() / 2, pr.height() / 2)
             p.setPen(QColor(MUTED))
             p.drawText(pr, Qt.AlignmentFlag.AlignCenter, txt)
-            right -= w + 20
+            right -= w + 22
         else:
             p.setFont(self.fs)
             fm = p.fontMetrics()
@@ -81,7 +86,7 @@ class RowDelegate(QStyledItemDelegate):
             br = QRect(right - bw, r.top() + 5, bw, r.height() - 10)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(BADGE[typ]))
-            p.drawRoundedRect(br, 4, 4)
+            p.drawRoundedRect(br, 6, 6)
             p.setPen(QColor("#0F1219"))
             p.drawText(br, Qt.AlignmentFlag.AlignCenter, code)
             right -= bw + 8
