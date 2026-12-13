@@ -52,12 +52,14 @@ def row_from_profile(p: ConnectionProfile) -> ServerRow:
 
 class MainWindowPresenter:
     def __init__(self, view: MainWindowView, store: ProfileStore, secrets: SecretStore,
-                 open_dialog: DialogOpener, open_browser: BrowserOpener):
+                 open_dialog: DialogOpener, open_browser: BrowserOpener,
+                 open_guide: Callable[[], None] = lambda: None):
         self._view = view
         self._store = store
         self._secrets = secrets
         self._open_dialog = open_dialog
         self._open_browser = open_browser
+        self._open_guide = open_guide
         self._profiles: list[ConnectionProfile] = []
         self._selected: str | None = None
         self._open: dict[str, BrowserPresenter] = {}
@@ -75,6 +77,9 @@ class MainWindowPresenter:
 
     def on_add_server(self) -> None:
         self._open_dialog(None, self._after_save)
+
+    def on_show_guide(self) -> None:
+        self._open_guide()
 
     def on_open_server(self) -> None:
         p = self._current()

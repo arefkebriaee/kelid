@@ -18,6 +18,8 @@ class BrowserView(Protocol):
     def show_connect_error(self, headline: str, detail: str) -> None: ...
     def set_server_info(self, text: str) -> None: ...
     def set_controls(self, can_scan: bool, can_stop: bool) -> None: ...
+    def show_empty(self, text: str, can_clear: bool) -> None: ...
+    def set_pattern(self, text: str) -> None: ...
     def reset_keys(self) -> None: ...
     def add_keys(self, keys: list[bytes], types: list[str], ttls: list[int]) -> None: ...
     def finish_keys(self) -> bool: ...  # True if the view sorted them
@@ -98,6 +100,13 @@ class BrowserPresenter:
         if not self._connected:
             return
         self._pattern = pattern.strip()
+        self._start_scan()
+
+    def on_clear_pattern(self) -> None:
+        if not self._connected:
+            return
+        self._pattern = ""
+        self._view.set_pattern("")
         self._start_scan()
 
     def on_stop_clicked(self) -> None:
@@ -252,3 +261,8 @@ class BrowserPresenter:
             note = "Large result: shown in scan order"
         self._view.show_progress(self._loaded, self._dbsize, False, note)
         self._view.set_controls(True, False)
+        if self._loaded == 0 and not note:
+            if self._pattern:
+                self._view.show_empty(f"No keys match “{self._pattern}”\nCheck the pattern, or clear it to see every key.", True)
+            else:
+                self._view.show_empty("This database is empty.", False)

@@ -47,4 +47,8 @@ QScrollBar::handle:horizontal { background: #333A4A; border-radius: 5px; min-wid
 QScrollBar::handle:horizontal:hover { background: #4A5268; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+QListWidget#sidebar { background: #0F1219; border-right: 1px solid #232837; }
+QListWidget#sidebar::item { padding: 8px 14px; }
+QListWidget#sidebar::item:hover { background: #1B2030; }
+QListWidget#sidebar::item:selected { background: #2A2F5C; border-left: 3px solid #8B93FF; }
 """

@@ -198,3 +198,17 @@ def test_value_missing_error_other_and_clear():
     assert v.calls[-1][0] == "show_value_error"
     p.on_key_selected(b"m", "other", 5); assert v.calls[-1][0] == "show_value_error"
     p.on_folder_selected("a:"); assert v.calls[-1][0] == "clear_value"
+
+
+def test_empty_results_state_and_clear():
+    p, v, s = mk()
+    s.resolve(INFO)
+    s.resolve(ScanPage(0, [], [], [])); s.resolve({0: 4})
+    assert v.calls[[c[0] for c in v.calls].index("show_empty")][1] == ("This database is empty.", False)
+    p.on_scan_clicked("user:*"); s.resolve(ScanPage(0, [], [], []))
+    name, args = [c for c in v.calls if c[0] == "show_empty"][-1]
+    assert "user:*" in args[0] and args[1] is True
+    p.on_clear_pattern()
+    assert ("set_pattern", ("",)) in v.calls and s.scans[-1] == (0, None)
+    s.resolve({0: 4}); s.resolve(ScanPage(0, [b"a"], ["string"], [-1]))
+    assert [c for c in v.calls if c[0] == "show_empty"][-1][1][0] != "" and len([c for c in v.calls if c[0] == "show_empty"]) == 2

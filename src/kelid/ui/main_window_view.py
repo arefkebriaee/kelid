@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPixmap
-from PySide6.QtWidgets import (QLabel, QMainWindow, QMessageBox, QSplitter, QStackedWidget,
+from PySide6.QtWidgets import (QLabel, QMainWindow, QMenu, QMessageBox, QSplitter, QStackedWidget,
                                QTreeWidget, QTreeWidgetItem, QWidget)
 
 from kelid.ui.main_window_presenter import ServerRow
@@ -55,6 +55,9 @@ class MainWindowView(QMainWindow):
         menu.addSeparator()
         menu.addAction(quit_action)
         quit_action.triggered.connect(self.close)
+        self.guide_action = QAction("&User guide", self, shortcut=QKeySequence.StandardKey.HelpContents)
+        self.menuBar().addMenu("&Help").addAction(self.guide_action)
+        self.guide_action.triggered.connect(lambda: self.presenter.on_show_guide())
 
         self.add_action.triggered.connect(lambda: self.presenter.on_add_server())
         self.open_action.triggered.connect(lambda: self.presenter.on_open_server())
@@ -63,6 +66,8 @@ class MainWindowView(QMainWindow):
         self.delete_action.triggered.connect(lambda: self.presenter.on_delete_server())
         self.sidebar.currentItemChanged.connect(self._current_changed)
         self.sidebar.itemActivated.connect(self._activated)
+        self.sidebar.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.sidebar.customContextMenuRequested.connect(self._context_menu)
 
     def set_presenter(self, presenter) -> None:
         self.presenter = presenter
@@ -88,6 +93,20 @@ class MainWindowView(QMainWindow):
             self.presenter.on_database_selected(cur.data(0, _SERVER_ID), cur.data(0, _ROLE))
         else:
             self.presenter.on_selection_changed(cur.data(0, _SERVER_ID))
+
+    def _context_menu(self, pos) -> None:
+        item = self.sidebar.itemAt(pos)
+        menu = QMenu(self.sidebar)
+        if item is None:
+            menu.addAction(self.add_action)
+        else:
+            self.sidebar.setCurrentItem(item)  # the presenter learns the selection through the normal signal
+            if item.data(0, _KIND) == "server":
+                for a in (self.open_action, self.close_action, self.edit_action, self.delete_action):
+                    menu.addAction(a)
+            else:
+                menu.addAction(self.close_action)
+        menu.exec(self.sidebar.viewport().mapToGlobal(pos))
 
     def _activated(self, item: QTreeWidgetItem, _col: int) -> None:
         if item.data(0, _KIND) == "server":
@@ -126,7 +145,7 @@ class MainWindowView(QMainWindow):
         self.close_action.setEnabled(can_close)
 
     def show_empty_hint(self, visible: bool) -> None:
-        self.hint.setText("No servers yet.\nUse Servers › Add server… (Ctrl+N) to add one."
+        self.hint.setText("No servers yet.\nUse Servers › Add server… (Ctrl+N) to add one.\nPress F1 for the user guide."
                           if visible else "Double-click a server on the left to connect.\nIts databases appear under it.")
 
     def show_panel(self, profile_id: str | None) -> None:

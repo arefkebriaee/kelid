@@ -1,0 +1,156 @@
+"""User guide text (plain data, no Qt). Each topic is (title, HTML body)."""
+from __future__ import annotations
+
+TOPICS: list[tuple[str, str]] = [
+    ("Welcome", """
+<h2>Welcome to Kelid</h2>
+<p>Kelid is a desktop client for <b>Redis</b> and <b>Valkey</b>. This version is <b>read-only</b>: you can
+connect to servers, browse keys and read values. It can never change your data.</p>
+<h3>The 30-second tour</h3>
+<ol>
+<li>Add a server: <b>Servers › Add server…</b> (Ctrl+N).</li>
+<li>Double-click it in the left sidebar to connect. Its databases appear under it.</li>
+<li>Keys load into the tree in the middle. Click a key to read its value on the right.</li>
+</ol>
+<p>Press <b>F1</b> at any time to open this guide.</p>
+"""),
+    ("Adding a server", """
+<h2>Adding and editing servers</h2>
+<p>Open <b>Servers › Add server…</b> (Ctrl+N). Select a server and use <b>Edit server…</b> (Ctrl+E) to change it.</p>
+<h3>Fast way: paste a URL</h3>
+<p>Paste a <code>redis://</code> or <code>rediss://</code> URL into the URL box, for example
+<code>rediss://user:password@host:6380/2</code>. Host, port, database, username, password and TLS are filled in for you.</p>
+<h3>Fields</h3>
+<ul>
+<li><b>Name</b>: how the server is shown in the sidebar.</li>
+<li><b>Host / Port / DB</b>: where to connect and which database to start in.</li>
+<li><b>Username / Password</b>: leave the username empty for the default user. When you edit a server, an empty
+password box keeps the saved password.</li>
+<li><b>Environment</b>: prod, stage, dev, local or other. It sets the colour stripe and the label at the top of the
+server's panel, so you always know which kind of server you are looking at. <b>Color</b> overrides it.</li>
+<li><b>TLS</b>: turn on for <code>rediss://</code> servers. Optional CA file, client certificate and key, and a server
+name (SNI). <b>Skip certificate verification</b> is insecure: Kelid shows a warning bar on that server's panel.</li>
+<li><b>Advanced</b>: connect and command timeouts, and the protocol (RESP). Leave it on <i>auto</i> unless a proxy needs RESP2.</li>
+</ul>
+<h3>Test before you save</h3>
+<p><b>Test connection</b> tries the form as it is and tells you what went wrong (refused, DNS, authentication, TLS).
+Nothing is saved until you press <b>Save</b>.</p>
+<h3>Where things are stored</h3>
+<p>Server settings are saved in <code>~/.config/kelid/profiles.json</code> (without passwords).
+Passwords go only to your operating system's keyring.</p>
+"""),
+    ("The sidebar", """
+<h2>Servers and databases (left sidebar)</h2>
+<ul>
+<li><b>Double-click</b> a server (or press Enter, or Ctrl+O) to connect. You can have several servers open at once;
+each keeps its own panel.</li>
+<li>Under a connected server you see its <b>databases</b> with their key counts. The current one is bold.
+Click another to switch to it. The key list reloads for that database.</li>
+<li>The database list only includes databases that have keys, plus the one you are in. Kelid reads this from
+<code>INFO keyspace</code> because it cannot ask the server for the configured number of databases.</li>
+<li><b>Close connection</b> (Ctrl+W) disconnects the selected server and removes its panel.</li>
+<li><b>Right-click</b> for a menu: Open, Close, Edit, Delete on a server; Add server on empty space.</li>
+<li>If a server is open, <b>Edit</b> asks you to close it first; changes apply the next time you open it.</li>
+<li>A coloured bar at the left of each server shows its environment colour.</li>
+</ul>
+"""),
+    ("Browsing keys", """
+<h2>Browsing keys</h2>
+<p>Kelid lists keys with <code>SCAN</code>, in pages, so it never blocks the server (unlike <code>KEYS *</code>).</p>
+<h3>The tree</h3>
+<ul>
+<li>Keys are grouped into folders by the <b>colon</b> (<code>:</code>) in their names: <code>user:42:profile</code>
+becomes <i>user › 42 › profile</i>. The pill on a folder is how many keys are inside.</li>
+<li>Click a folder (or press Enter, Space or Right) to open it; Left closes it.</li>
+<li>A folder shown as <i>(empty)</i> means that part of the key name is empty, for example <code>a::b</code>.</li>
+<li>Leaf rows show a <b>type badge</b> (STR, HASH, LIST, SET, ZSET, STRM) and the <b>TTL</b> (time to expire,
+or <i>no TTL</i>). Hover a key to see its full name.</li>
+</ul>
+<h3>Searching</h3>
+<p>Type a pattern in the box and press Enter or <b>Scan</b>. Patterns use Redis glob syntax:</p>
+<ul>
+<li><code>user:*</code>: every key starting with <code>user:</code></li>
+<li><code>*:session</code>: keys ending with <code>:session</code></li>
+<li><code>?</code> matches one character, <code>[ab]</code> matches a or b.</li>
+</ul>
+<p>Narrow patterns are faster on big databases. If nothing matches you get a clear message and a
+<b>Clear pattern</b> button.</p>
+<h3>Big databases</h3>
+<ul>
+<li>The footer shows progress ("Loaded N keys of ~M"). Press <b>Stop</b> to stop early; what has loaded stays usable.</li>
+<li>Kelid loads at most <b>1,000,000</b> keys per scan. Use a pattern to see the rest.</li>
+<li>Up to 300,000 keys are sorted alphabetically when the scan ends; above that they stay in scan order.</li>
+<li>The total in the footer is an estimate (<code>DBSIZE</code>); keys can change while scanning.</li>
+</ul>
+"""),
+    ("Reading values", """
+<h2>Reading values</h2>
+<p>Click a key to see its value in the right-hand pane. The header shows the key, its type, its size and its TTL.</p>
+<table cellpadding="4">
+<tr><td><b>string</b></td><td>Shown as text. JSON is pretty-printed automatically. Large strings show the first 1 MiB.</td></tr>
+<tr><td><b>hash</b></td><td>Table of field / value.</td></tr>
+<tr><td><b>list</b></td><td>Table of index / value (first 500 items).</td></tr>
+<tr><td><b>set</b></td><td>Table of members (up to 500).</td></tr>
+<tr><td><b>zset</b></td><td>Table of member / score, lowest score first (first 500).</td></tr>
+<tr><td><b>stream</b></td><td>Entries with their ids and fields (first 500).</td></tr>
+</table>
+<p>When a value is cut off, a note beside the header says how much is shown. Other types (modules, etc.) are not shown yet.</p>
+<ul>
+<li>Text is decoded as UTF-8. Bytes that are not valid text appear as escapes like <code>\\xff</code>. Right-to-left text
+(Persian, Arabic) is displayed correctly.</li>
+<li>If the key expired or was deleted while you were looking, you are told. If you click quickly through
+keys, only the last one you clicked is shown.</li>
+</ul>
+"""),
+    ("Safety (read-only)", """
+<h2>Safety: read-only by design</h2>
+<ul>
+<li>Kelid only sends a fixed list of read commands (SCAN, TYPE, TTL, GET-style reads, INFO and similar).
+Anything else is refused inside the app before it reaches the network.</li>
+<li>Nothing you do here can modify, expire or delete keys.</li>
+<li>Reads are bounded (1 MiB for strings, 500 items for collections) so a huge value cannot freeze the app or the server.</li>
+<li>The <b>environment label and colour</b> at the top of each panel tell you whether you are on prod, stage, dev or local.
+Use <i>prod</i> for production servers, so they always stand out.</li>
+<li>The <b>READ-ONLY</b> badge sits at the bottom left of every panel.</li>
+<li>Passwords are stored only in the OS keyring, never in files or logs.</li>
+</ul>
+<p>Scanning a very large production database still costs the server some work. Prefer narrow patterns there.</p>
+"""),
+    ("Keyboard shortcuts", """
+<h2>Keyboard shortcuts</h2>
+<table cellpadding="4">
+<tr><td><b>Ctrl+N</b></td><td>Add server</td></tr>
+<tr><td><b>Ctrl+O</b></td><td>Open (connect to) the selected server</td></tr>
+<tr><td><b>Ctrl+W</b></td><td>Close the selected connection</td></tr>
+<tr><td><b>Ctrl+E</b></td><td>Edit the selected server</td></tr>
+<tr><td><b>Delete</b></td><td>Delete the selected server</td></tr>
+<tr><td><b>Ctrl+Q</b></td><td>Quit</td></tr>
+<tr><td><b>F1</b></td><td>Open this guide</td></tr>
+<tr><td><b>Ctrl+F</b></td><td>Focus the key pattern box</td></tr>
+<tr><td><b>Enter</b></td><td>Scan (in the pattern box)</td></tr>
+<tr><td><b>Esc</b></td><td>Clear the pattern; press again to move to the key tree</td></tr>
+<tr><td><b>↑ ↓</b></td><td>Move through keys</td></tr>
+<tr><td><b>→ / ←</b></td><td>Open / close a folder</td></tr>
+<tr><td><b>Enter, Space</b></td><td>Open or close the selected folder</td></tr>
+<tr><td><b>Ctrl+C</b></td><td>Copy the selected key's name</td></tr>
+</table>
+"""),
+    ("Troubleshooting", """
+<h2>Troubleshooting</h2>
+<p>If a server cannot connect, its panel shows what went wrong and a <b>Retry</b> button; the sidebar shows a red note.</p>
+<table cellpadding="4">
+<tr><td><b>Connection refused</b></td><td>Nothing is listening at that host and port. Check the address and that the server is running.</td></tr>
+<tr><td><b>DNS failure</b></td><td>The host name cannot be resolved. Check spelling, VPN and network.</td></tr>
+<tr><td><b>Timed out</b></td><td>A firewall may be dropping packets, or the server is overloaded. Raise the connect timeout under Advanced if the link is slow.</td></tr>
+<tr><td><b>Authentication failed</b></td><td>Wrong username or password. Edit the server and enter the password again.</td></tr>
+<tr><td><b>TLS error</b></td><td>Check the CA file and server name. Plain servers must have TLS off, TLS servers must have it on.</td></tr>
+<tr><td><b>No permission (NOPERM)</b></td><td>The user's ACL does not allow a read command Kelid needs. Ask for read access to SCAN, TYPE, TTL and value reads.</td></tr>
+</table>
+<h3>Other tips</h3>
+<ul>
+<li>A database that is not in the list simply has no keys right now.</li>
+<li>Key counts refresh when a scan finishes. Press <b>Scan</b> to reload.</li>
+<li>No keys but you expected some? Check you are in the right database, and clear the pattern.</li>
+</ul>
+"""),
+]

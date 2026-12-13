@@ -51,6 +51,16 @@ class BrowserView(QWidget):
         self.stack = QStackedWidget()
         self.stack.addWidget(self.keys)
         self.stack.addWidget(err_page)
+        self.empty_label = QLabel(alignment=Qt.AlignmentFlag.AlignCenter, objectName="muted", wordWrap=True)
+        self.clear_btn = QPushButton("Clear pattern")
+        empty_box = QVBoxLayout()
+        empty_box.addStretch(1)
+        empty_box.addWidget(self.empty_label)
+        empty_box.addWidget(self.clear_btn, alignment=Qt.AlignmentFlag.AlignCenter)
+        empty_box.addStretch(1)
+        empty_page = QWidget()
+        empty_page.setLayout(empty_box)
+        self.stack.addWidget(empty_page)
 
         # value viewer (bottom half)
         self.value_title = QLabel(objectName="muted")
@@ -128,6 +138,7 @@ class BrowserView(QWidget):
         self.scan_btn.clicked.connect(lambda: self.presenter.on_scan_clicked(self.pattern.text()))
         self.pattern.returnPressed.connect(lambda: self.presenter.on_scan_clicked(self.pattern.text()))
         self.stop_btn.clicked.connect(lambda: self.presenter.on_stop_clicked())
+        self.clear_btn.clicked.connect(lambda: self.presenter.on_clear_pattern())
         self.retry_btn.clicked.connect(lambda: self.presenter.on_retry_clicked())
         self.keys.key_selected.connect(lambda k, t, ttl: self.presenter.on_key_selected(k, t, ttl))
         self.keys.folder_selected.connect(lambda n: self.presenter.on_folder_selected(n))
@@ -167,7 +178,16 @@ class BrowserView(QWidget):
         self.pattern.setEnabled(can_scan)
         self.stop_btn.setEnabled(can_stop)
 
+    def show_empty(self, text: str, can_clear: bool) -> None:
+        self.empty_label.setText(text)
+        self.clear_btn.setVisible(can_clear)
+        self.stack.setCurrentIndex(2)
+
+    def set_pattern(self, text: str) -> None:
+        self.pattern.setText(text)
+
     def reset_keys(self) -> None:
+        self.stack.setCurrentIndex(0)
         self.keys.clear_keys()
         self.selected_label.clear()
         self.progress_label.clear()

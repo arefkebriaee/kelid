@@ -156,3 +156,22 @@ def test_main_presenter_add_edit_delete(tmp_path):
     mp.on_open_server()
     v.ok = True; mp.on_delete_server(); assert v.rows == [] and v.hint is True and store.load() == []
     assert browsed[-1][2].closed and v.removed[-1] == new.id
+
+
+def test_guide_presenter_lists_and_shows_topics():
+    from kelid.ui.guide_presenter import GuidePresenter
+
+    class V:
+        def __init__(self): self.t = None; self.sel = None; self.shown = []
+        def set_topics(self, t): self.t = t
+        def select_topic(self, i): self.sel = i
+        def show_topic(self, title, html): self.shown.append(title)
+    v = V(); g = GuidePresenter(v, [("A", "<p>a</p>"), ("B", "<p>b</p>")])
+    g.on_opened(); assert v.t == ["A", "B"] and v.sel == 0 and v.shown == ["A"]
+    g.on_topic_selected(1); g.on_topic_selected(5); assert v.shown == ["A", "B"]
+
+
+def test_main_presenter_opens_guide(tmp_path):
+    called = []
+    mp = MainWindowPresenter(FakeMain(), ProfileStore(tmp_path / "p.json"), FakeSecrets(), None, None, lambda: called.append(1))
+    mp.on_show_guide(); assert called == [1]

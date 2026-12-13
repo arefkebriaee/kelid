@@ -11,6 +11,8 @@ from kelid.services.secret_store import KeyringSecretStore
 from kelid.services.session import Session
 from kelid.ui.browser_presenter import BrowserPresenter
 from kelid.ui.browser_view import BrowserView
+from kelid.ui.guide_presenter import GuidePresenter
+from kelid.ui.guide_view import GuideView
 from kelid.ui.main_window_presenter import MainWindowPresenter
 from kelid.ui.main_window_view import MainWindowView
 from kelid.ui.qt_async import QtAsync, QtWatch
@@ -44,7 +46,14 @@ def main() -> int:
         bp.on_opened()
         return bp
 
-    presenter = MainWindowPresenter(window, store, secrets, open_dialog, open_browser)
+    def open_guide() -> None:
+        view = GuideView(window)
+        gp = GuidePresenter(view)
+        view.set_presenter(gp)
+        gp.on_opened()
+        view.exec()
+
+    presenter = MainWindowPresenter(window, store, secrets, open_dialog, open_browser, open_guide)
     window.set_presenter(presenter)
     presenter.on_opened()
     window.show()
