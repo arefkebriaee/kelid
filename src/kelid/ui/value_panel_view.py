@@ -10,7 +10,7 @@ import re
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QFont, QFontDatabase, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QHBoxLayout, QHeaderView, QLabel,
-                               QLineEdit, QMenu, QPlainTextEdit, QPushButton, QStackedWidget, QTableWidget,
+                               QLineEdit, QMenu, QPlainTextEdit, QPushButton, QSizePolicy, QStackedWidget, QTableWidget,
                                QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 from kelid.domain.decoders import ENCODINGS
@@ -67,6 +67,8 @@ class ValuePanelView(QWidget):
         self.type_label = QLabel()
         self.type_label.setObjectName("valueType")
         self.meta_label = QLabel(objectName="muted")
+        self.meta_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)   # may shrink on narrow panels
+        self.fresh = QLabel(objectName="freshLabel")
         head = QHBoxLayout()
         head.addWidget(self.type_label)
         head.addWidget(self.name_label, 1)
@@ -104,6 +106,14 @@ class ValuePanelView(QWidget):
         self.minify.setAccessibleName("Minify JSON")
         self.minify.setShortcut("Ctrl+Shift+M")
         self.minify.toggled.connect(lambda on: self.presenter.on_minify_toggled(on))
+        self.reload_btn = QPushButton("Reload")
+        self.reload_btn.setObjectName("segBtn")
+        self.reload_btn.setProperty("pos", "alone")
+        self.reload_btn.setAccessibleName("Reload value")
+        self.reload_btn.setToolTip("Read this value from the server again (Shift+F5)")
+        self.reload_btn.setShortcut("Shift+F5")
+        self.reload_btn.setEnabled(False)
+        self.reload_btn.clicked.connect(lambda: self.presenter.on_reload())
         self.copy_btn = QToolButton()
         self.copy_btn.setObjectName("copyBtn")
         self.copy_btn.setText("Copy")
@@ -207,7 +217,12 @@ class ValuePanelView(QWidget):
         col.setContentsMargins(12, 6, 0, 0)
         col.setSpacing(6)
         col.addLayout(head)
-        col.addWidget(self.meta_label)
+        metarow = QHBoxLayout()
+        metarow.addWidget(self.meta_label, 1)
+        metarow.addWidget(self.fresh)
+        metarow.addWidget(self.reload_btn)
+        metarow.setContentsMargins(0, 0, 0, 0)
+        col.addLayout(metarow)
         col.addWidget(self.toolbar)
         col.addWidget(self.banner)
         col.addWidget(self.stack, 1)
@@ -220,9 +235,23 @@ class ValuePanelView(QWidget):
 
     # ---- view API used by the presenter -----------------------------------------
     def _chrome(self, visible: bool) -> None:
-        for w in (self.toolbar, self.footer, self.meta_label, self.name_label, self.type_label):
+        for w in (self.toolbar, self.footer, self.meta_label, self.fresh, self.reload_btn, self.name_label, self.type_label):
             w.setVisible(visible)
         self.banner.setVisible(visible and bool(self.banner.text()))
+
+    def set_reload_enabled(self, enabled: bool) -> None:
+        self.reload_btn.setEnabled(enabled)
+        self.reload_btn.setToolTip("Read this value from the server again (Shift+F5)" if enabled
+                                   else "Reload is not available right now")
+
+    def set_freshness(self, text: str, stale: bool, tip: str) -> None:
+        self.fresh.setText(text)
+        self.fresh.setToolTip(tip)
+        self.fresh.setProperty("stale", stale)
+        self.fresh.style().unpolish(self.fresh)
+        self.fresh.style().polish(self.fresh)
+        self.fresh.setAccessibleName(f"Value freshness: {text}" if text else "Value freshness")
+        self.fresh.setAccessibleDescription("Value is old" if stale else "")
 
     def show_hint(self) -> None:
         self._chrome(False)

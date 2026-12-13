@@ -128,6 +128,9 @@ Use <i>prod</i> for production servers, so they always stand out.</li>
 <tr><td><b>F1</b></td><td>Open this guide</td></tr>
 <tr><td><b>Ctrl+F</b></td><td>Focus the key pattern box</td></tr>
 <tr><td><b>Enter</b></td><td>Scan (in the pattern box)</td></tr>
+<tr><td><b>F5, Ctrl+R</b></td><td>Refresh the key list (while the reconnect banner shows, they mean Retry now)</td></tr>
+<tr><td><b>Shift+F5</b></td><td>Reload the open value from the server</td></tr>
+<tr><td><b>Ctrl+Shift+L</b></td><td>Show or hide the command log (View menu)</td></tr>
 <tr><td><b>Esc</b></td><td>Clear the pattern; press again to move to the key tree</td></tr>
 <tr><td><b>↑ ↓</b></td><td>Move through keys</td></tr>
 <tr><td><b>→ / ←</b></td><td>Open / close a folder</td></tr>
@@ -149,7 +152,11 @@ Use <i>prod</i> for production servers, so they always stand out.</li>
 <h3>Other tips</h3>
 <ul>
 <li>A database that is not in the list simply has no keys right now.</li>
-<li>Key counts refresh when a scan finishes. Press <b>Scan</b> to reload.</li>
+<li>Kelid does not update by itself: keys that others add or delete appear after you press <b>Refresh</b> (F5), and a value
+is read again with <b>Reload</b> (Shift+F5) or by clicking the selected key once more. The labels <i>Last scanned</i> (under the list)
+and <i>Read</i> (above the value) show how old what you see is, and turn amber when it gets old.</li>
+<li>Refresh keeps your place: the old list stays usable while it scans, then it is swapped in with your selection,
+open folders and scroll position kept. A bar at the bottom shows progress, and Stop cancels and keeps the old list.</li>
 <li>No keys but you expected some? Check you are in the right database, and clear the pattern.</li>
 </ul>
 """),

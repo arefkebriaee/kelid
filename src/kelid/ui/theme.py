@@ -104,6 +104,11 @@ QLabel#staleChip { color: #F5B544; border: 1px solid #F5B544; border-radius: 8px
 QProgressBar#scanBar { background: #232837; border: none; border-radius: 3px; }
 QProgressBar#scanBar::chunk { background: #8B93FF; border-radius: 3px; }
 
+QLabel#freshLabel, QLabel#scanCaption { color: #B4BAC8; font-size: 12px; }
+QLabel#scanCaption { padding: 3px 8px; background: #0F1219; border-top: 1px solid #232837; }
+QLabel#freshLabel[stale="true"], QLabel#scanCaption[stale="true"] { color: #F5B544; }
+QLabel#notice { color: #5FD38D; font-size: 12px; }
+
 QWidget#reconnectBanner { background: #161A23; border-left: 3px solid #F5B544; }
 QWidget#reconnectBanner[kind="error"] { border-left-color: #FF8A80; }
 QWidget#reconnectBanner[kind="ok"] { border-left-color: #4ADE80; }

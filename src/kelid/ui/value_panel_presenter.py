@@ -6,10 +6,12 @@ Every async result carries the selection generation and is dropped when it is st
 """
 from __future__ import annotations
 
+import hashlib
+import time
 from typing import Callable, Protocol
 
 from kelid.domain.decoders import BIDI_CONTROLS, REGISTRY, DecodeOptions, DecodeResult, escape_bytes, escape_name, is_binary, reveal_bidi, reveal_invisible
-from kelid.domain.format import describe_ttl, human_size, show_bytes
+from kelid.domain.format import age_text, describe_ttl, full_time, human_size, show_bytes
 from kelid.domain.jsonview import MAX_JSON_BYTES, format_json
 from kelid.domain.paging import MAX_CACHED_ROWS, PAGE_ROWS, Deduper, filter_rows
 from kelid.services.connection_tester import classify_error
@@ -36,6 +38,8 @@ class ValuePanelView(Protocol):
     def set_filter_visible(self, visible: bool) -> None: ...
     def set_filter_text(self, text: str) -> None: ...
     def set_clipboard(self, text: str) -> None: ...
+    def set_reload_enabled(self, enabled: bool) -> None: ...
+    def set_freshness(self, text: str, stale: bool, tip: str) -> None: ...      # "Read 14:02:15 · unchanged"
 
 
 def _has_bidi(cell: bytes) -> bool:
@@ -43,7 +47,10 @@ def _has_bidi(cell: bytes) -> bool:
 
 
 class ValuePanelPresenter:
-    def __init__(self, view: ValuePanelView, session: Session, watch: Watch):
+    def __init__(self, view: ValuePanelView, session: Session, watch: Watch,
+                 clock: Callable[[], float] = time.time):
+        self._clock = clock
+        self._available = True            # False while the connection is down
         self._view = view
         self._session = session
         self._watch = watch
@@ -72,6 +79,14 @@ class ValuePanelPresenter:
         self._page_start = [0]                 # _rows offset where each fetched page begins
         self._page_idx = 0
         self._filter = ""
+        self._busy = False                     # a read of this key is in flight
+        self._read_at: float | None = None     # when the head and first chunk/page were read
+        self._fp: tuple | None = None          # what that read contained (to say "changed"/"unchanged")
+        self._changed = ""
+        self._reloading = False
+        self._keep: dict | None = None         # settings carried over a reload
+        self._prev_state: dict | None = None   # the shown state, put back if the reload fails
+        self._prev_fp: tuple | None = None
 
     # ---- called by the browser presenter ---------------------------------------
     def open(self, key: bytes, _retyped: bool = False) -> None:
@@ -80,6 +95,9 @@ class ValuePanelPresenter:
         self._key = key
         self._retyped = _retyped
         self._view.set_filter_text("")
+        self._busy = True
+        self._view.set_reload_enabled(False)
+        self._view.set_freshness("", False, "")
         self._view.show_loading(escape_name(key))
         gen = self._gen
         self._watch(self._session.open_value(key), lambda r: self._on_head(r, gen))
@@ -87,13 +105,79 @@ class ValuePanelPresenter:
     def current_key(self) -> bytes | None:
         return self._key or None
 
+    # ---- reload (T3.x): read the open key again, keep the view settings --------------
+    def reload(self) -> None:
+        if not self._key or self._busy or not self._available or self._closed:
+            return
+        keep = dict(typ=self._typ, mode=self._mode, enc=self._encoding, inv=self._invisible, mini=self._minify,
+                    filter=self._filter)
+        prev = {k: v for k, v in self.__dict__.items()
+                if k not in ("_view", "_session", "_watch", "_clock", "_gen", "_closed", "_available")}
+        prev_fp, key, was_shown = self._fp, self._key, self._shown
+        self._gen += 1
+        self._reset()
+        self._key, self._keep = key, keep
+        self._prev_state = prev if was_shown else None
+        self._prev_fp = prev_fp
+        self._reloading = True
+        self._encoding, self._invisible, self._minify, self._filter = keep["enc"], keep["inv"], keep["mini"], keep["filter"]
+        self._busy = True
+        self._view.set_reload_enabled(False)
+        self._view.set_freshness("Reading…", False, "")
+        gen = self._gen
+        self._watch(self._session.open_value(key), lambda r: self._on_head(r, gen))
+
+    def set_available(self, available: bool) -> None:
+        self._available = available
+        self._view.set_reload_enabled(available and bool(self._key) and not self._busy)
+
+    def refresh_age(self) -> None:
+        if self._shown and not self._busy:
+            self._update_freshness()
+
+    def _update_freshness(self) -> None:
+        if self._read_at is None:
+            self._view.set_freshness("", False, "")
+            return
+        text, stale = age_text("Read", "Read", self._read_at, self._clock(), 300)
+        if self._changed:
+            text += f" · {self._changed}"
+        self._view.set_freshness(text, stale, f"Read from the server {full_time(self._read_at)}")
+
+    def _fingerprint(self) -> tuple:
+        if self._typ == "string":
+            return ("s", self._size, hashlib.blake2b(self._data, digest_size=8).digest())
+        digest = hashlib.blake2b(repr(sorted(self._rows)).encode(), digest_size=8).digest() if self._cursor is None else None
+        return ("c", self._typ, self._total, digest)
+
+    def _settle(self) -> None:
+        """The first data of an open/reload is on screen."""
+        self._busy = False
+        self._read_at = self._clock()
+        fp = self._fingerprint()
+        self._changed = "" if not self._reloading or self._prev_fp is None else (
+            "unchanged" if fp == self._prev_fp else "changed")
+        self._fp = fp
+        self._reloading, self._keep, self._prev_state = False, None, None
+        self._view.set_reload_enabled(self._available)
+        self._update_freshness()
+
+    def _idle(self) -> None:
+        """A read ended without data (error, missing key): reload stays available as a retry."""
+        self._busy = False
+        self._view.set_reload_enabled(self._available and bool(self._key))
+        self._view.set_freshness("", False, "")
+
     def unavailable(self) -> None:
         self._gen += 1
+        self._busy = False
         self._view.show_message("Not available while disconnected", "This value can be read after Kelid reconnects.", False)
 
     def clear(self) -> None:
         self._gen += 1
         self._reset()
+        self._view.set_reload_enabled(False)
+        self._view.set_freshness("", False, "")
         self._view.set_filter_text("")
         self._view.show_hint()
 
@@ -156,6 +240,9 @@ class ValuePanelPresenter:
         elif self._cursor is not None and len(self._rows) < MAX_CACHED_ROWS:
             self._request_page(self._cursor)
 
+    def on_reload(self) -> None:
+        self.reload()
+
     def on_retry(self) -> None:
         if self._key:
             self.open(self._key)
@@ -190,11 +277,17 @@ class ValuePanelPresenter:
             return
         h = result
         self._typ, self._size, self._ttl = h.type, h.size, h.ttl      # type: ignore[attr-defined]
+        if self._keep and self._keep["typ"] != h.type:                # type: ignore[attr-defined]
+            self._filter = ""                                         # a different kind of value: start fresh
+            self._view.set_filter_text("")
         if h.type == "none":                                          # type: ignore[attr-defined]
+            self._reloading, self._keep, self._prev_state = False, None, None
+            self._idle()
             self._view.show_message("This key no longer exists",
-                                    "It was deleted or expired since the scan. Rescan to refresh the list.", False)
+                                    "It was deleted or expired since the list was scanned. Refresh the list (F5).", False)
             return
         if h.type in ("other", "stream"):                             # type: ignore[attr-defined]
+            self._idle()
             name = h.raw_type or h.type                               # type: ignore[attr-defined]
             self._view.show_message("This key type can't be shown yet", f"Type “{name}” is not supported in this version.", False)
             return
@@ -225,7 +318,9 @@ class ValuePanelPresenter:
 
     def _open_string(self) -> None:
         self._shown = True
-        self._mode = "hex" if is_binary(self._data[:65536]) else "text"
+        k = self._keep
+        self._mode = k["mode"] if k and k["typ"] == "string" else "hex" if is_binary(self._data[:65536]) else "text"
+        self._settle()
         self._render_string()
 
     def _request_page(self, cursor: int) -> None:
@@ -252,11 +347,25 @@ class ValuePanelPresenter:
         self._rows += page.rows                                       # type: ignore[attr-defined]
         self._page_idx = len(self._page_start) - 1
         self._cursor, self._total = page.next_cursor, page.total      # type: ignore[attr-defined]
+        if first:
+            self._settle()
         self._render_table()
 
     def _error(self, exc: BaseException) -> None:
         label, message = classify_error(exc)
         text = str(exc)
+        prev = self._prev_state if self._reloading else None
+        self._reloading, self._keep = False, None
+        if prev is not None:                       # a failed reload: the old value stays, with a note
+            self.__dict__.update(prev)
+            self._prev_state = None
+            self._busy = False
+            self._view.set_reload_enabled(self._available)
+            self._update_freshness()
+            self._view.set_banner(f"Reload failed ({label}): {message}. Showing the data read at "
+                                  f"{full_time(self._read_at or self._clock())[11:]}.")
+            return
+        self._idle()
         if "NOPERM" in text:
             self._view.show_message("Not allowed", text, False)
         else:

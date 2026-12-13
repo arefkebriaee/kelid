@@ -1,7 +1,7 @@
 """Qt view of a server's key browser panel (embedded in the main window). Only gets/sets widgets and forwards events."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QProgressBar, QSplitter,
                                QStackedWidget, QVBoxLayout, QWidget)
@@ -19,6 +19,7 @@ class BrowserView(QWidget):
     def __init__(self):
         super().__init__()
         self.presenter = None
+        self._scan_tip = ""
 
         self.stripe = QFrame()
         self.stripe.setFixedHeight(4)
@@ -108,7 +109,7 @@ class BrowserView(QWidget):
         self.banner_text = QLabel(wordWrap=True)
         self.banner_text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.banner_retry = QPushButton("Retry now")
-        self.banner_retry.setShortcut("Ctrl+R")
+        self.banner_retry.setToolTip("Retry now (F5)")
         self.banner_retry.clicked.connect(lambda: self.presenter.on_retry_now_clicked())
         self.banner_stop = QPushButton("Stop")
         self.banner_stop.clicked.connect(lambda: self.presenter.on_stop_reconnect_clicked())
@@ -124,7 +125,14 @@ class BrowserView(QWidget):
         col.addLayout(bar)
         col.addWidget(self.chip_bar)
         self.split = QSplitter(Qt.Orientation.Horizontal)
-        self.split.addWidget(self.stack)
+        self.scan_caption = QLabel(objectName="scanCaption")
+        left = QWidget()
+        lcol = QVBoxLayout(left)
+        lcol.setContentsMargins(0, 0, 0, 0)
+        lcol.setSpacing(0)
+        lcol.addWidget(self.stack, 1)
+        lcol.addWidget(self.scan_caption)
+        self.split.addWidget(left)
         self.split.addWidget(value_box)
         self.split.setStretchFactor(0, 2)
         self.split.setStretchFactor(1, 3)
@@ -138,6 +146,12 @@ class BrowserView(QWidget):
         self.log_view = CommandLogView()
         self.info_label = QLabel()
         self.progress_label = QLabel()
+        self.notice = QLabel(objectName="notice")
+        self.notice.setAccessibleName("Refresh result")
+        self._notice_timer = QTimer(self)
+        self._notice_timer.setSingleShot(True)
+        self._notice_timer.setInterval(5000)
+        self._notice_timer.timeout.connect(lambda: self.notice.clear())
         self.selected_label = QLabel()
         ro = QLabel("READ-ONLY")
         ro.setObjectName("readonly")
@@ -148,6 +162,7 @@ class BrowserView(QWidget):
         foot.addWidget(self.info_label)
         foot.addWidget(self.progress_label)
         foot.addWidget(self.scan_bar)
+        foot.addWidget(self.notice)
         foot.addStretch(1)
         self.log_btn = QPushButton("Command log")
         self.log_btn.setObjectName("segBtn")
@@ -179,16 +194,19 @@ class BrowserView(QWidget):
         self.pattern.setToolTip("* any characters, ? one character, [ab] a set  ·  Esc clears  ·  Ctrl+F focuses")
         self.keys.setAccessibleName("Keys")
         self.pattern.setAccessibleName("Key pattern")
+        for k in ("F5", "Ctrl+R"):                   # refresh the key list; "Retry now" while the reconnect banner is up
+            QShortcut(QKeySequence(k), self, activated=lambda: self.presenter.on_refresh_key(self.pattern.text()))
         QShortcut(QKeySequence("Ctrl+F"), self, activated=lambda: (self.pattern.setFocus(), self.pattern.selectAll()))
         QShortcut(QKeySequence("Esc"), self.pattern, activated=self._escape_pattern,
                   context=Qt.ShortcutContext.WidgetShortcut)
-        self.scan_btn.clicked.connect(lambda: self.presenter.on_scan_clicked(self.pattern.text()))
+        self.scan_btn.clicked.connect(lambda: self.presenter.on_scan_button(self.pattern.text()))
         self.pattern.returnPressed.connect(lambda: self.presenter.on_scan_clicked(self.pattern.text()))
         self.stop_btn.clicked.connect(lambda: self.presenter.on_stop_clicked())
         self.clear_btn.clicked.connect(lambda: self.presenter.on_empty_action())
         self.sort_combo.activated.connect(lambda i: self.presenter.on_sort_changed(self.sort_combo.itemData(i)))
         self.retry_btn.clicked.connect(lambda: self.presenter.on_retry_clicked())
         self.keys.key_selected.connect(lambda k, t, ttl: self.presenter.on_key_selected(k, t, ttl))
+        self.keys.key_reclicked.connect(lambda k: self.presenter.on_key_clicked(k))
         self.keys.folder_selected.connect(lambda n: self.presenter.on_folder_selected(n))
         plain_labels(self)
         self.server.setTextFormat(Qt.TextFormat.RichText)   # the only label with markup; its parts are escaped
@@ -315,5 +333,48 @@ class BrowserView(QWidget):
     def show_selected(self, text: str) -> None:
         self.selected_label.setText(text)
 
-    def select_key(self, key: bytes):
-        return self.keys.select_key(key)
+    def select_key(self, key: bytes, scroll: bool = True):
+        return self.keys.select_key(key, scroll)
+
+    def set_refresh_enabled(self, enabled: bool) -> None:
+        self.scan_btn.setEnabled(enabled)
+        if not enabled:
+            self.scan_btn.setToolTip("Not available while scanning or disconnected")
+        elif self._scan_tip:
+            self.scan_btn.setToolTip(self._scan_tip)
+
+    def set_scan_button(self, label: str, tip: str) -> None:
+        self._scan_tip = tip
+        self.scan_btn.setText(label)
+        self.scan_btn.setToolTip(tip)
+        self.scan_btn.setAccessibleName("Refresh key list" if label == "Refresh" else "Scan keys")
+
+    def set_scan_caption(self, text: str, stale: bool, tip: str) -> None:
+        self.scan_caption.setText(text)
+        self.scan_caption.setToolTip(tip)
+        self.scan_caption.setProperty("stale", stale)
+        self.scan_caption.style().unpolish(self.scan_caption)
+        self.scan_caption.style().polish(self.scan_caption)
+        self.scan_caption.setAccessibleName(f"Key list freshness: {text}" if text else "Key list freshness")
+        self.scan_caption.setAccessibleDescription("Key list is old" if stale else "")
+
+    def begin_staging(self) -> None:
+        self.keys.begin_staging()
+
+    def stage_keys(self, keys: list[bytes], types: list[str], ttls: list[int]) -> None:
+        self.keys.stage_keys(keys, types, ttls)
+
+    def commit_staging(self, sort: str, types: list[str]):
+        return self.keys.commit_staging(sort, types)
+
+    def discard_staging(self) -> None:
+        self.keys.discard_staging()
+
+    def show_notice(self, text: str) -> None:
+        self.notice.setText(text)
+        self._notice_timer.start()
+        try:                                       # tell screen readers: the text goes away after 5 s
+            from PySide6.QtGui import QAccessible, QAccessibleEvent
+            QAccessible.updateAccessibility(QAccessibleEvent(self.notice, QAccessible.Event.Alert))
+        except Exception:
+            pass

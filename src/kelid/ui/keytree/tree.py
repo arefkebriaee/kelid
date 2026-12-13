@@ -99,6 +99,24 @@ class MemTree:
     def nchild(self, fid):
         return len(self.nodes[fid].kids)
 
+    def path_of(self, fid: int) -> tuple:
+        """Folder names from the root down to folder `fid`."""
+        names = []
+        while fid:
+            n = self.nodes[fid]
+            names.append(n.name)
+            fid = n.parent
+        return tuple(reversed(names))
+
+    def fid_of(self, path: tuple):
+        fid = 0
+        for s in path:
+            look = self.nodes[fid].look
+            fid = look.get(s) if look else None
+            if fid is None:
+                return None
+        return fid
+
     def find(self, key: bytes, group: bool = False):
         """Where `key` sits: (folder ids from the root down, index among the last folder's children), or None."""
         segs = key.split(self.delim) if self.delim else [key]

@@ -8,7 +8,7 @@ from kelid.domain.profile import ConnectionProfile
 from kelid.services.connection_tester import classify_error
 from kelid.services.reconnect import ConnectionLost, ConnState, ConnStatus, Scheduler
 from kelid.domain.decoders import escape_name
-from kelid.domain.format import describe_ttl
+from kelid.domain.format import age_text, describe_ttl, full_time
 from kelid.services.session import ScanPage, Session, SessionInfo
 from kelid.ui.command_log_presenter import CommandLogPresenter
 from kelid.ui.value_panel_presenter import ValuePanelPresenter
@@ -39,7 +39,15 @@ class BrowserView(Protocol):
     def show_selected(self, text: str) -> None: ...
     def set_reconnect_banner(self, text: str, kind: str, can_retry: bool, can_stop: bool) -> None: ...  # kind: ""|warn|error|ok
     def set_stale(self, stale: bool, since: str = "") -> None: ...   # since: "Stale · 14:03:12" while the data is old
-    def select_key(self, key: bytes) -> tuple[str, int] | None: ...  # highlight a loaded key; (type, ttl) or None
+    def select_key(self, key: bytes, scroll: bool = True) -> tuple[str, int] | None: ...  # highlight a loaded key
+    def set_refresh_enabled(self, enabled: bool) -> None: ...
+    def set_scan_button(self, label: str, tip: str) -> None: ...       # "Scan" first, "Refresh" after a scan
+    def set_scan_caption(self, text: str, stale: bool, tip: str) -> None: ...   # "Last scanned 14:02:11 · 1,204 keys"
+    def begin_staging(self) -> None: ...                               # a refresh scan builds off screen
+    def stage_keys(self, keys: list[bytes], types: list[str], ttls: list[int]) -> None: ...
+    def commit_staging(self, sort: str, types: list[str]): ...        # -> (sorted, (added, removed) | None)
+    def discard_staging(self) -> None: ...
+    def show_notice(self, text: str) -> None: ...                      # a message that clears itself
 
 
 class BrowserEvents(Protocol):
@@ -59,10 +67,17 @@ Watch = Callable[[object, Callable[[object], None]], None]
 class BrowserPresenter:
     def __init__(self, view: BrowserView, session: Session, watch: Watch, profile: ConnectionProfile,
                  events: BrowserEvents | None = None, value: ValuePanelPresenter | None = None,
-                 log: CommandLogPresenter | None = None, scheduler: Scheduler | None = None):
+                 log: CommandLogPresenter | None = None, scheduler: Scheduler | None = None,
+                 clock: Callable[[], float] = time.time):
         self._view = view
         self._log = log
         self._scheduler = scheduler
+        self._clock = clock
+        self._refreshing = False       # a background rescan is running; the old list stays on screen until it ends
+        self._rcount = 0               # keys staged by that rescan
+        self._scanned_at: float | None = None
+        self._scan_partial = False
+        self._age_token = 0
         self._lost = False             # the connection dropped after it had been up (reconnect flow)
         self._tick_token = 0
         self._resume_key: bytes | None = None
@@ -85,6 +100,10 @@ class BrowserPresenter:
         self._types: set[str] = set()   # active type filters (empty = every type); reset per connection/database
         self._empty_kind = ""
 
+    def _controls(self, can_scan: bool, can_stop: bool) -> None:
+        self._view.set_controls(can_scan, can_stop)
+        self._view.set_refresh_enabled(can_scan)
+
     # ---- events from the view -------------------------------------------------
     def on_opened(self) -> None:
         p = self._profile
@@ -96,6 +115,29 @@ class BrowserPresenter:
     def on_retry_clicked(self) -> None:
         if not self._connected and not self._closed:
             self._connect()
+
+    def on_scan_button(self, pattern: str) -> None:
+        """The one Scan / Refresh button: a refresh once a scan has completed."""
+        self.on_refresh_clicked(pattern)
+
+    def on_refresh_key(self, pattern: str) -> None:
+        """F5 / Ctrl+R: retry now while the reconnect banner is up, otherwise refresh the list."""
+        if self._lost:
+            self.on_retry_now_clicked()
+        else:
+            self.on_refresh_clicked(pattern)
+
+    def on_refresh_clicked(self, pattern: str | None = None) -> None:
+        if not self._connected or self._scanning or self._closed:
+            return
+        if self._scanned_at is None or (pattern is not None and pattern.strip() != self._pattern):
+            self.on_scan_clicked(self._pattern if pattern is None else pattern)   # first scan, or a changed pattern
+            return
+        self._start_refresh()
+
+    def on_key_clicked(self, key: bytes) -> None:
+        if key == self._value.current_key():
+            self._value.reload()
 
     def on_scan_clicked(self, pattern: str) -> None:
         if not self._connected:
@@ -131,18 +173,29 @@ class BrowserPresenter:
     def on_stop_clicked(self) -> None:
         if self._scanning:
             self._gen += 1
-            self._finish("Stopped")
+            if self._refreshing:
+                self._abort_refresh()
+                self._scanning = False
+                self._controls(True, False)
+                self._view.show_progress(self._loaded, self._total(), False, "Refresh cancelled, showing the previous list")
+                self._update_age()
+            else:
+                self._finish("Stopped")
 
     def on_db_changed(self, db: int) -> None:
         if not self._connected or db == self._session.profile.db:
             return
         self._reselect = None
         self._gen += 1
+        self._abort_refresh()
+        self._scanned_at = None
+        self._view.set_scan_button("Scan", "Scan keys (F5)")
+        self._view.set_scan_caption("", False, "")
         self._scanning = False
         self._connected = False
         self._view.reset_keys()
         self._value.clear()
-        self._view.set_controls(False, False)
+        self._controls(False, False)
         self._reset_filters()
         self._events.on_state(self._profile.id, "connecting", f"Switching to DB {db}…")
         self._view.set_connection_state("connecting", f"Switching to DB {db}…")
@@ -200,10 +253,12 @@ class BrowserPresenter:
                 self._lost = True
                 self._resume_key = self._value.current_key()
                 was_scanning = self._scanning
+                self._abort_refresh()
+                self._value.set_available(False)
                 self._gen += 1                       # drop in-flight scan pages
                 self._scanning = False
                 self._connected = False
-                self._view.set_controls(False, False)
+                self._controls(False, False)
                 self._view.set_stale(True, time.strftime("Stale · %H:%M:%S"))
                 if was_scanning:
                     self._view.show_progress(self._loaded, self._total(), False, "Connection lost: scan interrupted (partial)")
@@ -231,9 +286,10 @@ class BrowserPresenter:
             key = self._resume_key
             self._gen += 1
             self._reselect = key
-            self._on_connected(self._session.info, self._gen)     # refresh keyspace and rescan with the same pattern
+            had_list = self._scanned_at is not None and self._loaded > 0
+            self._on_connected(self._session.info, self._gen, resume=True)   # rescan with the same pattern
             if key:
-                self._value.open(key)
+                self._value.reload() if had_list else self._value.open(key)
 
     def _clear_toast(self, token: int) -> None:
         if token == self._tick_token and not self._lost and not self._closed:
@@ -254,14 +310,15 @@ class BrowserPresenter:
     # ---- connect ---------------------------------------------------------------
     def _connect(self) -> None:
         self._gen += 1
+        self._scanned_at = None
         gen = self._gen
-        self._view.set_controls(False, False)
+        self._controls(False, False)
         self._reset_filters()
         self._events.on_state(self._profile.id, "connecting", "Connecting…")
         self._view.set_connection_state("connecting", "Connecting…")
         self._watch(self._session.connect(), lambda r: self._on_connected(r, gen))
 
-    def _on_connected(self, result: object, gen: int) -> None:
+    def _on_connected(self, result: object, gen: int, resume: bool = False) -> None:
         if gen != self._gen or self._closed:
             return
         if isinstance(result, BaseException):
@@ -272,25 +329,47 @@ class BrowserPresenter:
             self._events.on_state(self._profile.id, "failed", label)
             self._view.set_connection_state("failed", label)
             self._view.show_connect_error(f"{label[:1].upper()}{label[1:]}: {message}", str(result))
-            self._view.set_controls(False, False)
+            self._controls(False, False)
             return
         info: SessionInfo = result  # type: ignore[assignment]
         self._connected = True
+        self._value.set_available(True)
         self._dbsize = info.dbsize
         self._events.on_state(self._profile.id, "connected", "Connected")
         self._view.set_connection_state("connected", "Connected")
         self._view.set_server_info(f"{info.product} {info.version}  RESP{info.protocol}  ·  DB {info.db}")
         self._show_databases(info.databases, info.db)
-        self._start_scan()
+        if resume and self._scanned_at is not None and self._loaded > 0:
+            self._start_refresh()                  # keep the old list on screen: it is swapped when the rescan ends
+        else:
+            self._start_scan()
 
     # ---- scan ------------------------------------------------------------------
+    def _start_refresh(self) -> None:
+        self._gen += 1
+        self._scanning = True
+        self._refreshing = True
+        self._rcount = 0
+        self._view.begin_staging()
+        self._controls(False, True)
+        self._view.set_scan_caption("Refreshing…", False, "")
+        self._view.show_progress(0, self._total(), True, "")
+        self._request(0, self._gen)
+
+    def _abort_refresh(self) -> None:
+        if self._refreshing:
+            self._refreshing = False
+            self._view.discard_staging()
+
     def _start_scan(self) -> None:
+        self._abort_refresh()
+        self._view.set_scan_caption("Scanning…", False, "")
         self._gen += 1
         self._scanning = True
         self._loaded = 0
         self._view.reset_keys()
         self._value.clear()
-        self._view.set_controls(False, True)
+        self._controls(False, True)
         self._view.show_progress(0, self._total(), True, "")
         self._request(0, self._gen)
 
@@ -304,20 +383,31 @@ class BrowserPresenter:
         if isinstance(result, BaseException):
             label, message = classify_error(result)
             self._scanning = False
-            self._view.show_scan_error(f"Scan failed ({label}): {message}  {result}")
-            self._view.set_controls(True, False)
+            if self._refreshing:
+                self._abort_refresh()
+                self._view.show_scan_error(f"Refresh failed ({label}): {message}  {result}. Showing the previous list.")
+            else:
+                self._view.show_scan_error(f"Scan failed ({label}): {message}  {result}")
+            self._update_age()
+            self._controls(True, False)
             return
         page: ScanPage = result  # type: ignore[assignment]
         if page.keys:
-            self._view.add_keys(page.keys, page.types, page.ttls)
-            self._loaded += len(page.keys)
+            if self._refreshing:
+                self._view.stage_keys(page.keys, page.types, page.ttls)
+                self._rcount += len(page.keys)
+            else:
+                self._view.add_keys(page.keys, page.types, page.ttls)
+                self._loaded += len(page.keys)
+        n = self._rcount if self._refreshing else self._loaded
         if page.cursor == 0:
             self._finish("")
-        elif self._loaded >= MAX_KEYS:
+        elif n >= MAX_KEYS:
             self._finish(f"Stopped at {MAX_KEYS:,} keys. Narrow the pattern to see the rest")
         else:
-            self._view.show_progress(self._loaded, self._total(), True, "")
-            self._push_filters()
+            self._view.show_progress(n, self._total(), True, "")
+            if not self._refreshing:
+                self._push_filters()
             self._request(page.cursor, gen)
 
     def _show_databases(self, databases: dict[int, int], current: int) -> None:
@@ -374,18 +464,62 @@ class BrowserPresenter:
     def _restore_selection(self) -> None:
         key, self._reselect = self._reselect, None
         if key is None:
+            key = self._value.current_key()
+        if key is None:
             return
-        meta = self._view.select_key(key)
+        meta = self._view.select_key(key, False)
         if meta:
             self._view.show_selected(f"{escape_name(key)}    {meta[0]}    {describe_ttl(meta[1])}")
+        else:
+            self._view.show_selected(f"{escape_name(key)}  ·  not in the list")
+
+    def _update_age(self) -> None:
+        if self._scanned_at is None:
+            return
+        text, stale = age_text("Last scanned", "Scanned", self._scanned_at, self._clock(), 600)
+        tail = f" · {self._loaded:,} keys" + (" (partial)" if self._scan_partial else "")
+        self._view.set_scan_caption(text + tail, stale, f"Scan finished {full_time(self._scanned_at)}")
+
+    def _schedule_age(self) -> None:
+        if self._scheduler is None:
+            return
+        self._age_token += 1
+        tok = self._age_token
+        self._scheduler.post_delayed(30_000, lambda: self._age_tick(tok))
+
+    def _age_tick(self, token: int) -> None:
+        if token != self._age_token or self._closed:
+            return
+        self._update_age()
+        self._value.refresh_age()
+        self._schedule_age()
+
+    def _stamp(self, partial: bool) -> None:
+        self._scanned_at = self._clock()
+        self._scan_partial = partial
+        self._update_age()
+        self._view.set_scan_button("Refresh", "Refresh the key list (F5)")
+        self._schedule_age()
 
     def _finish(self, note: str) -> None:
         self._scanning = False
+        diff = None
+        if self._refreshing:
+            self._refreshing = False
+            res = self._view.commit_staging(self._sort, sorted(self._types))
+            sorted_ok, diff = res if res else (True, None)
+            self._loaded = self._rcount
+        else:
+            sorted_ok = self._view.finish_keys(self._sort, sorted(self._types))
         self._watch(self._session.keyspace(), lambda r, g=self._gen: self._on_keyspace(r, g))
-        sorted_ok = self._view.finish_keys(self._sort, sorted(self._types))
+        self._stamp(note.startswith("Stopped"))
+        if diff is not None:                       # only a refresh compares with an earlier list
+            added, removed = diff
+            self._view.show_notice(f"Refreshed: {added:,} added, {removed:,} removed" if added or removed
+                                   else "Refreshed: no changes")
         if not note and not sorted_ok:
             note = "Large result: shown in scan order"
-        self._view.set_controls(True, False)
+        self._controls(True, False)
         self._push_filters()
         if self._loaded == 0 and not note:
             self._view.show_progress(0, self._total(), False, "")
@@ -396,4 +530,4 @@ class BrowserPresenter:
                 self._view.show_empty("This database is empty.", "")
         else:
             self._show_result(note)
-            self._restore_selection()
+        self._restore_selection()

@@ -108,8 +108,8 @@ def _end_rescan(s, page):
 
 def test_selection_is_highlighted_again_after_the_rescan_ends():
     p, v, s, sc = mk()
-    v.select_key = lambda k: ("hash", 90) if k == b"a" else None
-    p.on_key_selected(b"a", "string", -1); s.pending.clear()
+    v.select_key = lambda k, scroll=True: ("hash", 90) if k == b"a" else None
+    p.on_key_selected(b"a", "string", -1); s.pending.pop(0).set_exception(ConnectionError("lost"))   # the in-flight read dies with the link
     _lose_and_return(p, v, s, sc)
     assert "select_key" not in v.names()                         # not before the rescan finished
     _end_rescan(s, ScanPage(0, [b"a"], ["hash"], [90]))
@@ -119,21 +119,20 @@ def test_selection_is_highlighted_again_after_the_rescan_ends():
 def test_user_choice_during_the_rescan_wins_over_the_restore():
     p, v, s, sc = mk()
     seen = []
-    v.select_key = lambda k: seen.append(k) or ("string", -1)
-    p.on_key_selected(b"a", "string", -1); s.pending.clear()
+    v.select_key = lambda k, scroll=True: seen.append(k) or ("string", -1)
+    p.on_key_selected(b"a", "string", -1); s.pending.pop(0).set_exception(ConnectionError("lost"))   # the in-flight read dies with the link
     _lose_and_return(p, v, s, sc)
     p.on_key_selected(b"b", "string", -1)                         # the user picks another key mid-scan
     _end_rescan(s, ScanPage(0, [b"a", b"b"], ["string"] * 2, [-1, -1]))
-    assert seen == []
+    assert seen == [b"b"]                       # the list is re-highlighted on what the user chose last
 
 
-def test_key_gone_after_reconnect_leaves_selection_label_alone():
+def test_key_gone_after_reconnect_says_not_in_the_list():
     p, v, s, sc = mk()
-    p.on_key_selected(b"a", "string", -1); s.pending.clear()
+    p.on_key_selected(b"a", "string", -1); s.pending.pop(0).set_exception(ConnectionError("lost"))   # the in-flight read dies with the link
     _lose_and_return(p, v, s, sc)
-    n = [c for c in v.names() if c == "show_selected"]
     _end_rescan(s, ScanPage(0, [b"z"], ["string"], [-1]))
-    assert [c for c in v.names() if c == "show_selected"] == n   # select_key returned None: nothing changed
+    assert v.last("show_selected")[0].endswith("not in the list")   # select_key returned None
 
 
 def test_stale_chip_clears_on_reconnect_and_log_toggle_goes_to_the_log():
