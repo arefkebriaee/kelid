@@ -3,12 +3,15 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSplitter,
+from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QProgressBar, QSplitter,
                                QStackedWidget, QVBoxLayout, QWidget)
+
+import html
 
 from kelid.ui.keytree.tree import TYPES
 from kelid.ui.command_log_view import CommandLogView
 from kelid.ui.keytree.widget import KeyTreeWidget
+from kelid.ui.safe_text import plain_labels
 from kelid.ui.value_panel_view import ValuePanelView
 
 
@@ -23,6 +26,13 @@ class BrowserView(QWidget):
         self.pill.setContentsMargins(10, 2, 10, 2)
         self.server = QLabel()
         self.state = QLabel(objectName="muted")
+        self.stale = QLabel(objectName="staleChip")
+        self.stale.hide()
+        self.scan_bar = QProgressBar(objectName="scanBar")
+        self.scan_bar.setTextVisible(False)
+        self.scan_bar.setFixedSize(110, 6)
+        self.scan_bar.setAccessibleName("Scan progress")
+        self.scan_bar.hide()
         self.pattern = QLineEdit(placeholderText="Match pattern, e.g. user:*  (Enter to scan)")
         self.pattern.setClearButtonEnabled(True)
         self.scan_btn = QPushButton("Scan", objectName="primary")
@@ -54,6 +64,7 @@ class BrowserView(QWidget):
         top.addWidget(self.pill)
         top.addWidget(self.server)
         top.addStretch(1)
+        top.addWidget(self.stale)
         top.addWidget(self.state)
         bar = QHBoxLayout()
         bar.addWidget(self.pattern, 1)
@@ -136,6 +147,7 @@ class BrowserView(QWidget):
         foot.addWidget(ro)
         foot.addWidget(self.info_label)
         foot.addWidget(self.progress_label)
+        foot.addWidget(self.scan_bar)
         foot.addStretch(1)
         self.log_btn = QPushButton("Command log")
         self.log_btn.setObjectName("segBtn")
@@ -144,7 +156,6 @@ class BrowserView(QWidget):
         self.log_btn.setToolTip("Show the commands Kelid sent to this server (Ctrl+Shift+L)")
         self.log_view.toggle_button = self.log_btn
         self.log_btn.clicked.connect(lambda: self.log_view.presenter.on_toggle())
-        QShortcut(QKeySequence("Ctrl+Shift+L"), self, activated=lambda: self.log_view.presenter.on_toggle())
         foot.addWidget(self.log_btn)
         foot.addWidget(self.selected_label)
 
@@ -179,6 +190,8 @@ class BrowserView(QWidget):
         self.retry_btn.clicked.connect(lambda: self.presenter.on_retry_clicked())
         self.keys.key_selected.connect(lambda k, t, ttl: self.presenter.on_key_selected(k, t, ttl))
         self.keys.folder_selected.connect(lambda n: self.presenter.on_folder_selected(n))
+        plain_labels(self)
+        self.server.setTextFormat(Qt.TextFormat.RichText)   # the only label with markup; its parts are escaped
 
     def _escape_pattern(self) -> None:
         if self.pattern.text():
@@ -194,7 +207,7 @@ class BrowserView(QWidget):
         self.stripe.setStyleSheet(f"background: {color};")
         self.pill.setText(env.upper())
         self.pill.setStyleSheet(f"background: {color}; color: #FFFFFF; border-radius: 9px; font-weight: bold;")
-        self.server.setText(f"<b>{name}</b>  <span style='color:#9AA1B2'>{address}</span>")
+        self.server.setText(f"<b>{html.escape(name)}</b>  <span style='color:#9AA1B2'>{html.escape(address)}</span>")
         self.warn.setVisible(tls_unverified)
 
     def set_connection_state(self, state: str, text: str) -> None:
@@ -216,8 +229,10 @@ class BrowserView(QWidget):
         self.banner_stop.setVisible(can_stop)
         self.banner_text.setAccessibleName("Connection status")
 
-    def set_stale(self, stale: bool) -> None:
+    def set_stale(self, stale: bool, since: str = "") -> None:
         from PySide6.QtWidgets import QGraphicsOpacityEffect
+        self.stale.setText(since)
+        self.stale.setVisible(stale and bool(since))
         for w in (self.stack, self.value_panel):
             if stale:
                 eff = QGraphicsOpacityEffect(w)
@@ -286,6 +301,12 @@ class BrowserView(QWidget):
     def show_progress(self, loaded: int, dbsize: int | None, scanning: bool, note: str) -> None:
         total = f" of ~{dbsize:,}" if dbsize is not None and not note else ""
         head = "Scanning" if scanning else "Loaded"
+        self.scan_bar.setVisible(scanning)
+        if scanning and dbsize:
+            self.scan_bar.setRange(0, dbsize)
+            self.scan_bar.setValue(min(loaded, dbsize))
+        elif scanning:
+            self.scan_bar.setRange(0, 0)           # unknown total: indeterminate
         self.progress_label.setText(f"{head} {loaded:,} keys{total}" + (f"  -  {note}" if note else ""))
 
     def show_scan_error(self, text: str) -> None:
@@ -293,3 +314,6 @@ class BrowserView(QWidget):
 
     def show_selected(self, text: str) -> None:
         self.selected_label.setText(text)
+
+    def select_key(self, key: bytes):
+        return self.keys.select_key(key)

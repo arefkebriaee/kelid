@@ -87,6 +87,7 @@ class FakeBrowser:
             if n == "shown_count": return self.shown if self.shown is not None else len(self.keys)
         return f
     def names(self): return [c[0] for c in self.calls]
+    def last(self, name): return [a for c, a in self.calls if c == name][-1]
 
 
 def immediate(fut, cb):

@@ -99,6 +99,25 @@ class MemTree:
     def nchild(self, fid):
         return len(self.nodes[fid].kids)
 
+    def find(self, key: bytes, group: bool = False):
+        """Where `key` sits: (folder ids from the root down, index among the last folder's children), or None."""
+        segs = key.split(self.delim) if self.delim else [key]
+        for head in ([t.encode() for t in TYPES] if group else [None]):
+            path = segs[:-1] if head is None else [head] + segs[:-1]
+            fid, chain = 0, []
+            for s in path:
+                look = self.nodes[fid].look
+                nf = look.get(s) if look else None
+                if nf is None:
+                    break
+                chain.append(nf)
+                fid = nf
+            else:
+                for i, ref in enumerate(self.nodes[fid].kids):
+                    if ref < 0 and self.store.get(~ref) == key:
+                        return chain, i
+        return None
+
     def child(self, fid, row):
         ref = self.nodes[fid].kids[row]
         if ref >= 0:

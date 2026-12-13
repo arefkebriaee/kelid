@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Callable, Protocol
 
-from kelid.domain.decoders import REGISTRY, DecodeOptions, DecodeResult, escape_bytes, is_binary, reveal_invisible
+from kelid.domain.decoders import BIDI_CONTROLS, REGISTRY, DecodeOptions, DecodeResult, escape_bytes, escape_name, is_binary, reveal_bidi, reveal_invisible
 from kelid.domain.format import describe_ttl, human_size, show_bytes
 from kelid.domain.jsonview import MAX_JSON_BYTES, format_json
 from kelid.domain.paging import MAX_CACHED_ROWS, PAGE_ROWS, Deduper, filter_rows
@@ -36,6 +36,10 @@ class ValuePanelView(Protocol):
     def set_filter_visible(self, visible: bool) -> None: ...
     def set_filter_text(self, text: str) -> None: ...
     def set_clipboard(self, text: str) -> None: ...
+
+
+def _has_bidi(cell: bytes) -> bool:
+    return any(ord(c) in BIDI_CONTROLS for c in cell.decode("utf-8", "ignore"))
 
 
 class ValuePanelPresenter:
@@ -76,7 +80,7 @@ class ValuePanelPresenter:
         self._key = key
         self._retyped = _retyped
         self._view.set_filter_text("")
-        self._view.show_loading(show_bytes(key))
+        self._view.show_loading(escape_name(key))
         gen = self._gen
         self._watch(self._session.open_value(key), lambda r: self._on_head(r, gen))
 
@@ -176,7 +180,7 @@ class ValuePanelPresenter:
 
     # ---- results -----------------------------------------------------------------
     def _name(self) -> str:
-        return show_bytes(self._key)
+        return escape_name(self._key)
 
     def _on_head(self, result: object, gen: int) -> None:
         if gen != self._gen or self._closed:
@@ -344,6 +348,8 @@ class ValuePanelPresenter:
         if capped:
             badges.append(f"Row cache limit {MAX_CACHED_ROWS:,} reached")
         self._view.set_filter_visible(bool(self._rows) or bool(self._filter))
+        if any(c and _has_bidi(c) for r in self._rows for c in r):
+            badges.append("Bidi control characters shown")
         if self._filter:                                       # filter covers every loaded row, no paging
             idx = filter_rows(self._rows, self._filter)
             self._view.show_table(COLUMNS[self._typ], [[self._cell(c) for c in self._rows[i]] for i in idx], False)
@@ -362,5 +368,5 @@ class ValuePanelPresenter:
         self._view.set_footer(left, badges, f"Next {PAGE_ROWS}" if has_next else "")
 
     def _cell(self, b: bytes) -> str:
-        t = escape_bytes(b)
+        t = reveal_bidi(escape_bytes(b))
         return reveal_invisible(t) if self._invisible else t

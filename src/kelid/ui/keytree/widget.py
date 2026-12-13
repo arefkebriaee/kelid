@@ -22,6 +22,7 @@ class KeyTreeWidget(QTableView):
         self._sort, self._types = "alpha", set()
         self._model = FlatTreeModel(self._tree, self)
         self._dirty: set[int] = set()
+        self._silent = False
         self.setModel(self._model)
         self.setItemDelegate(RowDelegate(self))
         self.horizontalHeader().hide()
@@ -86,6 +87,32 @@ class KeyTreeWidget(QTableView):
     def total_keys(self) -> int:
         return self._tree.total_keys()
 
+    def select_key(self, key: bytes) -> tuple[str, int] | None:
+        """Highlight `key` (opening its folders) without announcing it. Returns (type, ttl), or None if not shown."""
+        tree, model = self._tree, self._model
+        found = tree.find(key, self._sort == "type")
+        if not found:
+            return None
+        chain, idx = found
+        fid = 0
+        for nf in chain:
+            row = model.row_of(fid, tree.nodes[nf].row)
+            if row is None:
+                return None
+            model.expand(row)
+            fid = nf
+        row = model.row_of(fid, idx)
+        if row is None:
+            return None
+        self._silent = True
+        try:
+            index = model.index(row)
+            self.setCurrentIndex(index)
+            self.scrollTo(index, QAbstractItemView.ScrollHint.PositionAtCenter)
+        finally:
+            self._silent = False
+        return tree.meta(~tree.nodes[fid].kids[idx])
+
     # ---- internals
     def _publish(self) -> None:
         d, self._dirty = self._dirty, set()
@@ -96,7 +123,7 @@ class KeyTreeWidget(QTableView):
             self._model.toggle(idx.row())
 
     def _announce(self, idx: QModelIndex) -> None:
-        if not idx.isValid():
+        if self._silent or not idx.isValid():
             return
         name, is_folder, _c, typ, ttl, _d, _e, full = idx.data(ROLE_ROW)
         if is_folder:

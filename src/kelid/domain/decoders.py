@@ -26,6 +26,8 @@ BIDI_CONTROLS = frozenset(c for c in INVISIBLES if c in
 _KEEP = {0x09, 0x0A}           # tab and newline stay as they are in the escaped views
 _CTRL = {c: f"\\x{c:02x}" for c in list(range(0x20)) + [0x7F] if c not in _KEEP}
 _INVIS_TABLE = {c: f"<{n} U+{c:04X}>" for c, n in INVISIBLES.items()}
+_NAME_TABLE = {**{c: f"\\x{c:02x}" for c in [*range(0x20), 0x7F]}, **{c: f"<{INVISIBLES[c]} U+{c:04X}>" for c in BIDI_CONTROLS}}
+_BIDI_TABLE = {c: f"<{INVISIBLES[c]} U+{c:04X}>" for c in BIDI_CONTROLS}
 _SPACE_TABLE = {0x20: "·", 0x09: "→\t", 0x0A: "↵\n", 0x0D: "␍", 0x00: "␀"}
 
 
@@ -55,6 +57,17 @@ class Decoder(Protocol):
 def escape_bytes(data: bytes) -> str:
     """UTF-8 text where every undecodable byte is \\xNN and control characters are visible."""
     return data.decode("utf-8", "backslashreplace").translate(_CTRL)
+
+
+def escape_name(data: bytes) -> str:
+    """A key or field name for display: invalid UTF-8 as \\xNN, control characters and bidi controls made visible.
+    (ZWNJ/ZWJ stay as they are: Persian names need them.)"""
+    return data.decode("utf-8", "backslashreplace").translate(_NAME_TABLE)
+
+
+def reveal_bidi(text: str) -> str:
+    """Make bidi controls visible (they can reorder neighbouring text, e.g. 'file<RLO>gpj.exe' reads 'fileexe.jpg')."""
+    return text.translate(_BIDI_TABLE)
 
 
 def bidi_flags(text: str) -> frozenset:

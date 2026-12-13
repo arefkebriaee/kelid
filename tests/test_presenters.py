@@ -116,6 +116,7 @@ class FakeMain:
     def show_servers(self, r): self.rows = r
     def select_server(self, i): self.sel = i
     def set_server_actions_enabled(self, e, c): self.enabled = e; self.can_close = c
+    def set_log_action_enabled(self, e): self.can_log = e
     def show_empty_hint(self, v): self.hint = v
     def show_panel(self, pid): self.panel = pid
     def remove_panel(self, pid): self.removed.append(pid)

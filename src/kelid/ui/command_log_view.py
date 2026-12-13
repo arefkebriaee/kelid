@@ -6,6 +6,8 @@ from PySide6.QtGui import QAction, QColor, QFont, QFontDatabase, QKeySequence, Q
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu,
                                QPushButton, QStackedWidget, QTableView, QToolButton, QVBoxLayout, QWidget)
 
+from kelid.ui.safe_text import plain_labels
+
 HEAD = ("Time", "Command", "Duration", "Result")
 
 
@@ -108,6 +110,7 @@ class CommandLogView(QWidget):
         col = QVBoxLayout(self)
         col.setContentsMargins(12, 6, 12, 6)
         col.addLayout(head); col.addWidget(self.stack, 1); col.addLayout(foot)
+        plain_labels(self)
         QShortcut(QKeySequence("Ctrl+Shift+F"), self, activated=self.filter.setFocus)
         QShortcut(QKeySequence("Ctrl+C"), self.table, activated=lambda: self._copy("cli"))
         QShortcut(QKeySequence("Escape"), self, activated=self._escape)

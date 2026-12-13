@@ -45,7 +45,7 @@ def test_loss_shows_banner_countdown_and_disables_controls():
     sc.run_all()                                          # the hop to the UI thread, then the tick
     text, kind, retry, stop = banner(v)
     assert "Reconnecting in 8s (attempt 1)" in text and kind == "warn" and retry and stop
-    assert ("set_stale", (True,)) in v.calls and v.ctrl == (False, False)
+    assert v.last("set_stale")[0] is True and v.last("set_stale")[1].startswith("Stale · ") and v.ctrl == (False, False)
     assert ("reconnecting", "Reconnecting · DB 0") in [(c[1], c[2]) for c in p.ev.calls if c[0] == "state"]
     assert ("set_connection_state", ("reconnecting", "Reconnecting…")) in v.calls
 
@@ -71,7 +71,7 @@ def test_reconnected_rescans_reopens_selected_value_and_toasts():
     s.emit(ConnStatus(ConnState.RECONNECTING, 1, 1.0)); sc.run_all()
     n = len(s.scans)
     s.emit(ConnStatus(ConnState.CONNECTED, 0, None, "", 2)); sc.run_all()
-    assert banner(v)[0] == "✓ Reconnected" and ("set_stale", (False,)) in v.calls
+    assert banner(v)[0] == "✓ Reconnected" and v.last("set_stale") == (False,)
     assert len(s.scans) == n + 1 and s.opens[-1] == b"a"          # rescan from cursor 0, same pattern; value re-read
     sc.run_all()                                                  # the toast clears later
     assert banner(v)[0] == ""
@@ -93,3 +93,66 @@ def test_scan_interrupted_by_loss_is_dropped_and_marked_partial():
     s.emit(ConnStatus(ConnState.RECONNECTING, 1, 1.0)); sc.run_all()
     s.resolve(ConnectionLost("gone"))                             # the in-flight scan page fails late
     assert v.prog[3] == "Connection lost: scan interrupted (partial)"
+
+
+def _lose_and_return(p, v, s, sc):
+    s.emit(ConnStatus(ConnState.RECONNECTING, 1, 1.0)); sc.run_all()
+    s.emit(ConnStatus(ConnState.CONNECTED, 0, None, "", 2)); sc.run_all()
+
+
+def _end_rescan(s, page):
+    s.resolve(page)                       # the scan page (its future was issued first)
+    s.pending.pop(0)                      # the value re-read, not needed here
+    s.resolve({0: len(page.keys)})        # keyspace
+
+
+def test_selection_is_highlighted_again_after_the_rescan_ends():
+    p, v, s, sc = mk()
+    v.select_key = lambda k: ("hash", 90) if k == b"a" else None
+    p.on_key_selected(b"a", "string", -1); s.pending.clear()
+    _lose_and_return(p, v, s, sc)
+    assert "select_key" not in v.names()                         # not before the rescan finished
+    _end_rescan(s, ScanPage(0, [b"a"], ["hash"], [90]))
+    assert v.last("show_selected")[0].startswith("a    hash")
+
+
+def test_user_choice_during_the_rescan_wins_over_the_restore():
+    p, v, s, sc = mk()
+    seen = []
+    v.select_key = lambda k: seen.append(k) or ("string", -1)
+    p.on_key_selected(b"a", "string", -1); s.pending.clear()
+    _lose_and_return(p, v, s, sc)
+    p.on_key_selected(b"b", "string", -1)                         # the user picks another key mid-scan
+    _end_rescan(s, ScanPage(0, [b"a", b"b"], ["string"] * 2, [-1, -1]))
+    assert seen == []
+
+
+def test_key_gone_after_reconnect_leaves_selection_label_alone():
+    p, v, s, sc = mk()
+    p.on_key_selected(b"a", "string", -1); s.pending.clear()
+    _lose_and_return(p, v, s, sc)
+    n = [c for c in v.names() if c == "show_selected"]
+    _end_rescan(s, ScanPage(0, [b"z"], ["string"], [-1]))
+    assert [c for c in v.names() if c == "show_selected"] == n   # select_key returned None: nothing changed
+
+
+def test_stale_chip_clears_on_reconnect_and_log_toggle_goes_to_the_log():
+    p, v, s, sc = mk()
+    s.emit(ConnStatus(ConnState.RECONNECTING, 1, 1.0)); sc.run_all()
+    assert v.last("set_stale")[1].startswith("Stale · ")
+    s.emit(ConnStatus(ConnState.CONNECTED, 0, None, "", 2)); sc.run_all()
+    assert v.last("set_stale") == (False,)
+    class L:
+        n = 0
+        def on_toggle(self): L.n += 1
+        def on_opened(self): pass
+        def close(self): pass
+    p._log = L(); p.on_toggle_log(); assert L.n == 1
+
+
+def test_scan_total_is_unknown_while_a_pattern_narrows_the_scan():
+    p, v, s, sc = mk()
+    p.on_scan_clicked("user:*")
+    assert v.prog[1] is None and v.prog[2] is True
+    p.on_clear_pattern()
+    assert v.prog[1] == 1

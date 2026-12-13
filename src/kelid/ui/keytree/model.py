@@ -9,12 +9,15 @@ from bisect import bisect_right
 
 from PySide6.QtCore import QAbstractItemModel, QModelIndex, Qt
 
+from kelid.domain.decoders import escape_name
+from kelid.ui.safe_text import plain_tip
+
 ROLE_ROW = int(Qt.ItemDataRole.UserRole) + 1  # (name, is_folder, aux, type, ttl, depth, expanded, full_key)
 _FLAGS = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
 
 
 def _disp(b: bytes) -> str:
-    return b.decode("utf-8", "backslashreplace")
+    return escape_name(b)
 
 
 def _leaf_name(key: bytes, delim: bytes) -> bytes:
@@ -78,6 +81,13 @@ class FlatTreeModel(QAbstractItemModel):
         g = self.segs[si]
         return si, g, g.lo + row - g.start
 
+    def row_of(self, fid, cr):
+        """The visible row of child `cr` of folder `fid`, or None while that folder is collapsed."""
+        for g in self.segs:
+            if g.fid == fid and g.lo <= cr < g.hi:
+                return g.start + cr - g.lo
+        return None
+
     def ref_at(self, row):
         si, g, cr = self._locate(row)
         return self.t.child(g.fid, cr), g.depth, g.fid, cr
@@ -91,7 +101,7 @@ class FlatTreeModel(QAbstractItemModel):
         ref, name, aux = self.t.child(g.fid, cr)
         d = self.t.delim
         if role == Qt.ItemDataRole.ToolTipRole:
-            return _disp(name) if ref < 0 else None
+            return plain_tip(_disp(name)) if ref < 0 else None
         if role == Qt.ItemDataRole.DisplayRole:
             return _disp(name) if ref >= 0 else _disp(_leaf_name(name, d))
         if ref >= 0:

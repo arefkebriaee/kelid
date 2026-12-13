@@ -7,7 +7,8 @@ from typing import Callable, Protocol
 from kelid.domain.profile import ConnectionProfile
 from kelid.services.connection_tester import classify_error
 from kelid.services.reconnect import ConnectionLost, ConnState, ConnStatus, Scheduler
-from kelid.domain.format import describe_ttl, show_bytes
+from kelid.domain.decoders import escape_name
+from kelid.domain.format import describe_ttl
 from kelid.services.session import ScanPage, Session, SessionInfo
 from kelid.ui.command_log_presenter import CommandLogPresenter
 from kelid.ui.value_panel_presenter import ValuePanelPresenter
@@ -37,7 +38,8 @@ class BrowserView(Protocol):
     def show_scan_error(self, text: str) -> None: ...
     def show_selected(self, text: str) -> None: ...
     def set_reconnect_banner(self, text: str, kind: str, can_retry: bool, can_stop: bool) -> None: ...  # kind: ""|warn|error|ok
-    def set_stale(self, stale: bool) -> None: ...
+    def set_stale(self, stale: bool, since: str = "") -> None: ...   # since: "Stale · 14:03:12" while the data is old
+    def select_key(self, key: bytes) -> tuple[str, int] | None: ...  # highlight a loaded key; (type, ttl) or None
 
 
 class BrowserEvents(Protocol):
@@ -64,6 +66,7 @@ class BrowserPresenter:
         self._lost = False             # the connection dropped after it had been up (reconnect flow)
         self._tick_token = 0
         self._resume_key: bytes | None = None
+        self._reselect: bytes | None = None   # key to highlight again once the rescan after a reconnect ends
         if hasattr(session, "subscribe_state"):
             session.subscribe_state(self._state_from_worker)
         self._value = value or ValuePanelPresenter(view.value_panel, session, watch)  # type: ignore[attr-defined]
@@ -97,6 +100,7 @@ class BrowserPresenter:
     def on_scan_clicked(self, pattern: str) -> None:
         if not self._connected:
             return
+        self._reselect = None
         self._pattern = pattern.strip()
         self._start_scan()
 
@@ -132,6 +136,7 @@ class BrowserPresenter:
     def on_db_changed(self, db: int) -> None:
         if not self._connected or db == self._session.profile.db:
             return
+        self._reselect = None
         self._gen += 1
         self._scanning = False
         self._connected = False
@@ -145,7 +150,8 @@ class BrowserPresenter:
         self._watch(self._session.switch_db(db), lambda r: self._on_connected(r, gen))
 
     def on_key_selected(self, key: bytes, typ: str, ttl: int) -> None:
-        self._view.show_selected(f"{show_bytes(key)}    {typ}    {describe_ttl(ttl)}")
+        self._reselect = None
+        self._view.show_selected(f"{escape_name(key)}    {typ}    {describe_ttl(ttl)}")
         if not self._connected:
             if self._lost:
                 self._value.unavailable()
@@ -155,6 +161,7 @@ class BrowserPresenter:
         self._value.open(key)
 
     def on_folder_selected(self, name: str) -> None:
+        self._reselect = None
         self._view.show_selected(name)
         self._value.clear()
 
@@ -172,6 +179,10 @@ class BrowserPresenter:
 
     def on_stop_reconnect_clicked(self) -> None:
         self._session.stop_reconnect()
+
+    def on_toggle_log(self) -> None:
+        if self._log:
+            self._log.on_toggle()
 
     def _state_from_worker(self, st: ConnStatus) -> None:
         """Called on the thread that changed the state: hop to the UI thread."""
@@ -193,9 +204,9 @@ class BrowserPresenter:
                 self._scanning = False
                 self._connected = False
                 self._view.set_controls(False, False)
-                self._view.set_stale(True)
+                self._view.set_stale(True, time.strftime("Stale · %H:%M:%S"))
                 if was_scanning:
-                    self._view.show_progress(self._loaded, self._dbsize, False, "Connection lost: scan interrupted (partial)")
+                    self._view.show_progress(self._loaded, self._total(), False, "Connection lost: scan interrupted (partial)")
             self._events.on_state(p.id, "reconnecting", f"Reconnecting · DB {self._session.profile.db}")
             self._view.set_connection_state("reconnecting", "Reconnecting…")
             self._tick_token += 1
@@ -219,6 +230,7 @@ class BrowserPresenter:
                 self._scheduler.post_delayed(4000, lambda: self._clear_toast(tok))
             key = self._resume_key
             self._gen += 1
+            self._reselect = key
             self._on_connected(self._session.info, self._gen)     # refresh keyspace and rescan with the same pattern
             if key:
                 self._value.open(key)
@@ -279,7 +291,7 @@ class BrowserPresenter:
         self._view.reset_keys()
         self._value.clear()
         self._view.set_controls(False, True)
-        self._view.show_progress(0, self._dbsize, True, "")
+        self._view.show_progress(0, self._total(), True, "")
         self._request(0, self._gen)
 
     def _request(self, cursor: int, gen: int) -> None:
@@ -304,7 +316,7 @@ class BrowserPresenter:
         elif self._loaded >= MAX_KEYS:
             self._finish(f"Stopped at {MAX_KEYS:,} keys. Narrow the pattern to see the rest")
         else:
-            self._view.show_progress(self._loaded, self._dbsize, True, "")
+            self._view.show_progress(self._loaded, self._total(), True, "")
             self._push_filters()
             self._request(page.cursor, gen)
 
@@ -319,6 +331,10 @@ class BrowserPresenter:
             return
         self._dbsize = result.get(self._session.profile.db, self._dbsize)  # type: ignore[union-attr]
         self._show_databases(result, self._session.profile.db)  # type: ignore[arg-type]
+
+    def _total(self) -> int | None:
+        """The key count to compare progress with: unknown while a pattern narrows the scan."""
+        return None if self._pattern else self._dbsize
 
     def _filters_visible(self) -> bool:
         return self._sort == "type"
@@ -347,13 +363,21 @@ class BrowserPresenter:
         shown = self._view.shown_count()
         if self._types and shown < self._loaded and not note:
             note = f"{shown:,} shown by the type filter"
-        self._view.show_progress(self._loaded, self._dbsize, False, note)
+        self._view.show_progress(self._loaded, self._total(), False, note)
         if self._loaded and shown == 0:
             self._empty_kind = "types"
             names = ", ".join(sorted(self._types))
             self._view.show_empty(f"No keys of type {names}\n{self._loaded:,} loaded keys are hidden by the type filter.", "types")
         elif self._loaded:
             self._view.show_tree()
+
+    def _restore_selection(self) -> None:
+        key, self._reselect = self._reselect, None
+        if key is None:
+            return
+        meta = self._view.select_key(key)
+        if meta:
+            self._view.show_selected(f"{escape_name(key)}    {meta[0]}    {describe_ttl(meta[1])}")
 
     def _finish(self, note: str) -> None:
         self._scanning = False
@@ -364,7 +388,7 @@ class BrowserPresenter:
         self._view.set_controls(True, False)
         self._push_filters()
         if self._loaded == 0 and not note:
-            self._view.show_progress(0, self._dbsize, False, "")
+            self._view.show_progress(0, self._total(), False, "")
             self._empty_kind = "pattern" if self._pattern else ""
             if self._pattern:
                 self._view.show_empty(f"No keys match “{self._pattern}”\nCheck the pattern, or clear it to see every key.", "pattern")
@@ -372,3 +396,4 @@ class BrowserPresenter:
                 self._view.show_empty("This database is empty.", "")
         else:
             self._show_result(note)
+            self._restore_selection()

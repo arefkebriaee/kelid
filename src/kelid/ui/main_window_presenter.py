@@ -25,6 +25,7 @@ class MainWindowView(Protocol):
     def show_servers(self, rows: list[ServerRow]) -> None: ...
     def select_server(self, profile_id: str) -> None: ...
     def set_server_actions_enabled(self, enabled: bool, can_close: bool) -> None: ...  # Open+Edit+Delete / Close
+    def set_log_action_enabled(self, enabled: bool) -> None: ...   # View › Command log
     def show_empty_hint(self, visible: bool) -> None: ...
     def show_panel(self, profile_id: str | None) -> None: ...      # None = the welcome page
     def remove_panel(self, profile_id: str) -> None: ...
@@ -95,6 +96,10 @@ class MainWindowPresenter:
             self._close(self._selected)
             self._view.show_panel(None)
             self._sync_actions()
+
+    def on_toggle_command_log(self) -> None:
+        if self._selected in self._open:
+            self._open[self._selected].on_toggle_log()
 
     def on_database_selected(self, profile_id: str, db: int) -> None:
         self._selected = profile_id
@@ -173,6 +178,7 @@ class MainWindowPresenter:
 
     def _sync_actions(self) -> None:
         self._view.set_server_actions_enabled(self._current() is not None, self._selected in self._open)
+        self._view.set_log_action_enabled(self._selected in self._open)
 
     def _current(self) -> ConnectionProfile | None:
         return next((p for p in self._profiles if p.id == self._selected), None)

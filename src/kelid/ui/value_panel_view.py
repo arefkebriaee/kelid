@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QHBox
                                QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 from kelid.domain.decoders import ENCODINGS
+from kelid.ui.safe_text import plain_labels, plain_tip
 
 MODE_LABELS = {"raw": "Raw", "text": "Text", "hex": "Hex", "json": "JSON"}
 MONO = ["JetBrains Mono", "DejaVu Sans Mono", "Menlo", "Consolas"]
@@ -145,6 +146,7 @@ class ValuePanelView(QWidget):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.verticalHeader().setVisible(False)
+        self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setDefaultSectionSize(26)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setFont(_mono())
@@ -210,6 +212,7 @@ class ValuePanelView(QWidget):
         col.addWidget(self.banner)
         col.addWidget(self.stack, 1)
         col.addWidget(self.footer)
+        plain_labels(self)
         self.show_hint()
 
     def set_presenter(self, presenter) -> None:
@@ -245,7 +248,7 @@ class ValuePanelView(QWidget):
     def show_header(self, name: str, typ: str, meta: str) -> None:
         self._chrome(True)
         self.name_label.setText(name)
-        self.name_label.setToolTip(name)
+        self.name_label.setToolTip(plain_tip(name))
         self.type_label.setText(typ)
         self.type_label.setProperty("typ", typ)
         self.type_label.style().unpolish(self.type_label)
@@ -286,7 +289,7 @@ class ValuePanelView(QWidget):
         for r, row in enumerate(rows):
             for c, cell in enumerate(row):
                 item = QTableWidgetItem(cell)
-                item.setToolTip(cell[:2000])
+                item.setToolTip(plain_tip(cell[:2000]))
                 if columns[c] in ("score", "index"):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 t.setItem(start + r, c, item)

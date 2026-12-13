@@ -5,7 +5,7 @@ Only gets/sets widgets and forwards events to the presenter.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPixmap
+from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QLabel, QMainWindow, QMenu, QMessageBox, QSplitter, QStackedWidget,
                                QTreeWidget, QTreeWidgetItem, QWidget)
 
@@ -14,6 +14,9 @@ from kelid.ui.main_window_presenter import ServerRow
 _ROLE = Qt.ItemDataRole.UserRole          # server id (server items) / db number (database items)
 _KIND = Qt.ItemDataRole.UserRole + 1      # "server" | "db" | "note"
 _SERVER_ID = Qt.ItemDataRole.UserRole + 2  # owning server id (database / note items)
+_COLOR = Qt.ItemDataRole.UserRole + 3      # the server's environment colour (server items)
+_ADDRESS = Qt.ItemDataRole.UserRole + 4    # the server's tooltip text (server items)
+_DOT = {"connected": "#5FD38D", "connecting": "#F5B544", "reconnecting": "#F5B544", "failed": "#FF8A80"}
 
 
 class MainWindowView(QMainWindow):
@@ -55,6 +58,11 @@ class MainWindowView(QMainWindow):
         menu.addSeparator()
         menu.addAction(quit_action)
         quit_action.triggered.connect(self.close)
+        self.log_action = QAction("&Command log", self, shortcut="Ctrl+Shift+L")
+        self.log_action.setEnabled(False)
+        view_menu = self.menuBar().addMenu("&View")
+        view_menu.addAction(self.log_action)
+        self.log_action.triggered.connect(lambda: self.presenter.on_toggle_command_log())
         self.guide_action = QAction("&User guide", self, shortcut=QKeySequence.StandardKey.HelpContents)
         self.menuBar().addMenu("&Help").addAction(self.guide_action)
         self.guide_action.triggered.connect(lambda: self.presenter.on_show_guide())
@@ -125,7 +133,9 @@ class MainWindowView(QMainWindow):
             item = QTreeWidgetItem([f"{r.name}\n{r.subtitle}"])
             item.setData(0, _ROLE, r.id)
             item.setData(0, _KIND, "server")
-            item.setIcon(0, _swatch(r.color))
+            item.setData(0, _COLOR, r.color)
+            item.setData(0, _ADDRESS, f"{r.name}\n{r.subtitle}    {r.flags}")
+            item.setIcon(0, _swatch(r.color, ""))
             item.setToolTip(0, f"{r.name}\n{r.subtitle}    {r.flags}")
             item.setForeground(0, QColor("#E8EAF0"))
             self.sidebar.addTopLevelItem(item)
@@ -143,6 +153,9 @@ class MainWindowView(QMainWindow):
         self.edit_action.setEnabled(enabled)
         self.delete_action.setEnabled(enabled)
         self.close_action.setEnabled(can_close)
+
+    def set_log_action_enabled(self, enabled: bool) -> None:
+        self.log_action.setEnabled(enabled)
 
     def show_empty_hint(self, visible: bool) -> None:
         self.hint.setText("No servers yet.\nUse Servers › Add server… (Ctrl+N) to add one.\nPress F1 for the user guide."
@@ -162,13 +175,15 @@ class MainWindowView(QMainWindow):
         if item is None:
             return
         self._clear_children(item)
+        item.setIcon(0, _swatch(item.data(0, _COLOR) or "#8B93FF", state))
+        item.setToolTip(0, f"{item.data(0, _ADDRESS)}\n{text}")
         if state != "connected":
             note = QTreeWidgetItem([("⟳ " + text) if state == "reconnecting" else text if state == "connecting"
                                     else f"✕ {text} (see the panel)"])
             note.setData(0, _KIND, "note")
             note.setData(0, _SERVER_ID, profile_id)
             note.setFlags(Qt.ItemFlag.ItemIsEnabled)
-            note.setForeground(0, QColor({"connecting": "#9AA1B2", "reconnecting": "#F5B544"}.get(state, "#F97066")))
+            note.setForeground(0, QColor({"connecting": "#9AA1B2", "reconnecting": "#F5B544"}.get(state, "#FF8A80")))
             item.addChild(note)
             item.setExpanded(True)
 
@@ -221,7 +236,26 @@ class MainWindowView(QMainWindow):
         self.sidebar.blockSignals(False)
 
 
-def _swatch(color: str) -> QIcon:
-    pm = QPixmap(10, 28)
-    pm.fill(QColor(color))
+def _swatch(color: str, state: str) -> QIcon:
+    """The environment colour stripe, plus a status dot once the server has been opened (the text says it too)."""
+    pm = QPixmap(26, 28)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.fillRect(0, 0, 8, 28, QColor(color))
+    if state in _DOT:
+        c = QColor(_DOT[state])
+        if state == "connected":                       # filled dot
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(c)
+            p.drawEllipse(13, 8, 12, 12)
+        elif state == "failed":                        # cross
+            p.setPen(QPen(c, 2))
+            p.drawLine(14, 9, 24, 19)
+            p.drawLine(24, 9, 14, 19)
+        else:                                          # ring: busy
+            p.setPen(QPen(c, 2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(14, 9, 10, 10)
+    p.end()
     return QIcon(pm)
