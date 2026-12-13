@@ -20,9 +20,12 @@ class LogEntry:
     ts: float                       # wall clock seconds
     command: str                    # upper-cased command name; for a marker, its text
     args: tuple[str, ...]           # masked, escaped and truncated display strings
-    status: str                     # pending | ok | error | blocked | info
+    status: str                     # pending | ok | error | blocked | info | unknown (write sent, reply lost)
     duration_ms: float | None = None
     error: str = ""
+    op_id: int | None = None        # set on entries of a typed write operation (ADR-0021)
+    origin: str = "read"
+    sent: bool = False              # the command was fully written to the socket (set by the transport)
 
 
 def _to_bytes(a) -> bytes:

@@ -6,12 +6,15 @@ import sys
 from PySide6.QtWidgets import QApplication
 
 from kelid.domain.profile import ConnectionProfile
+from kelid.services.audit_log import FileAuditSink
 from kelid.services.profile_store import ProfileStore
 from kelid.services.secret_store import KeyringSecretStore
 from kelid.services.session import Session
 from kelid.ui.browser_presenter import BrowserPresenter
 from kelid.ui.browser_view import BrowserView
 from kelid.ui.command_log_presenter import CommandLogPresenter
+from kelid.ui.confirm_dialog_presenter import ConfirmDialogPresenter, ConfirmSpec
+from kelid.ui.confirm_dialog_view import ConfirmDialogView
 from kelid.ui.guide_presenter import GuidePresenter
 from kelid.ui.guide_view import GuideView
 from kelid.ui.main_window_presenter import MainWindowPresenter
@@ -29,6 +32,7 @@ def main() -> int:
     app.setStyleSheet(QSS)
     store, secrets, run_async, watch = ProfileStore(), KeyringSecretStore(), QtAsync(), QtWatch()
     scheduler = QtScheduler()
+    audit = FileAuditSink(store.path.parent / "audit.log") if hasattr(store, "path") else None
     window = MainWindowView()
 
     def open_dialog(profile: ConnectionProfile | None, on_saved) -> None:
@@ -38,16 +42,23 @@ def main() -> int:
         presenter.on_opened()
         view.exec()
 
+    def ask_confirm(spec: ConfirmSpec, on_accepted) -> None:
+        view = ConfirmDialogView(window)
+        presenter = ConfirmDialogPresenter(view, spec, on_accepted)
+        view.set_presenter(presenter)
+        presenter.on_opened()
+        view.exec()
+
     def open_browser(profile: ConnectionProfile, events) -> BrowserPresenter:
         # the password is read inside the session thread: the keychain may block
         pw = (lambda: secrets.get(profile.id)) if profile.has_password else (lambda: None)
-        session = Session(profile, pw, scheduler=scheduler)
+        session = Session(profile, pw, scheduler=scheduler, audit=audit)
         view = BrowserView()
         vp = ValuePanelPresenter(view.value_panel, session, watch)
         view.value_panel.set_presenter(vp)
         lp = CommandLogPresenter(view.log_view, session.log, scheduler, profile.name)
         view.log_view.set_presenter(lp)
-        bp = BrowserPresenter(view, session, watch, profile, events, vp, lp, scheduler)
+        bp = BrowserPresenter(view, session, watch, profile, events, vp, lp, scheduler, confirm=ask_confirm)
         view.set_presenter(bp)
         window.add_panel(profile.id, view)
         bp.on_opened()

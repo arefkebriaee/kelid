@@ -37,7 +37,7 @@ def make_client(p: ConnectionProfile, password: str | None, protocol: int | None
         socket_connect_timeout=p.connect_timeout, socket_timeout=p.command_timeout, socket_keepalive=True,
         # no hidden retries: failures surface at once with their classified message
         retry=redis.retry.Retry(redis.backoff.NoBackoff(), 0),
-        driver_info=None,      # no CLIENT SETINFO: every command Kelid sends is a read
+        driver_info=None,      # no CLIENT SETINFO: the handshake sends only HELLO / AUTH / SELECT
     )
     if protocol is not None:
         kw["protocol"] = protocol
@@ -56,7 +56,7 @@ def make_client(p: ConnectionProfile, password: str | None, protocol: int | None
             else redis.SSLConnection if p.tls else redis.Connection)
     if observer is not None or (p.tls and p.tls_server_name):
         if observer is not None:
-            base = observe(base, observer)
+            base = observe(base, observer, getattr(observer, "guard", None))
         return redis.Redis(connection_pool=redis.ConnectionPool(connection_class=base, **kw_pool(kw)))
     return redis.Redis(**kw)
 

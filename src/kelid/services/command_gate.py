@@ -1,5 +1,13 @@
-"""Read allow-list (06-mvp-plan CommandGate). Every command a Session sends passes through here."""
+"""Command gate (ADR-0017). Every command a Session sends passes through here, and the transport
+checks the same policy again (`check_wire`) so redis-py's own MULTI / EXEC / WATCH cannot bypass it.
+
+Policy: the read allow-list always; the typed-write registry only while writing is enabled; anything
+else is refused on every profile (fail closed). Arbitrary EVAL is never allowed; EVALSHA only for
+pinned script digests (``pinned_scripts``, empty until the write executor registers them).
+"""
 from __future__ import annotations
+
+import threading
 
 ALLOWED = frozenset({
     "PING", "INFO", "DBSIZE", "SCAN", "TYPE", "TTL", "PTTL", "EXISTS",
@@ -8,11 +16,79 @@ ALLOWED = frozenset({
     "XLEN", "XRANGE",
 })
 
+# The typed writes of Release 2 (create and edit). Named here, usable only while writing is enabled.
+# Rename / delete / TTL edit (R2-A rest) are added with their slice.
+WRITE_ALLOWED = frozenset({
+    "SET", "HSET", "HDEL", "LPUSH", "RPUSH", "LINSERT", "LSET", "LREM", "SADD", "SREM", "ZADD", "ZREM",
+    "WATCH", "UNWATCH", "MULTI", "EXEC", "DISCARD",
+    "EVALSHA",                       # only for a pinned digest, see CommandGate.check
+    # reads the compare-and-set path needs
+    "GET", "HGET", "LINDEX", "ZSCORE",
+})
+
+# Connection setup that redis-py sends by itself; these change the connection, not data.
+HANDSHAKE = frozenset({"HELLO", "AUTH", "SELECT", "CLIENT"})
+_CLIENT_SUBS = frozenset({"SETNAME", "SETINFO", "ID", "MAINT_NOTIFICATIONS"})   # setup only, redis-py 8 sends the last
+
 
 class CommandNotAllowed(Exception):
     pass
 
 
+def _name(a) -> str:
+    """Upper-cased command name; redis-py sends some as one word with a subcommand ("CLIENT SETINFO")."""
+    return (a.decode("utf-8", "replace") if isinstance(a, (bytes, bytearray)) else str(a)).upper().split(" ", 1)[0]
+
+
+def _sub(args) -> str:
+    first = args[0].decode("utf-8", "replace") if isinstance(args[0], (bytes, bytearray)) else str(args[0])
+    if " " in first.strip():
+        return first.split()[1].upper()
+    return _name(args[1]) if len(args) > 1 else ""
+
+
 def check(command: str) -> None:
+    """The read-only check (module level, kept for callers that have no Session)."""
     if command.upper() not in ALLOWED:
         raise CommandNotAllowed(f"{command.upper()} is not allowed: Kelid is read-only in this version")
+
+
+class CommandGate:
+    def __init__(self, write_enabled: bool = False, pinned_scripts: frozenset[str] = frozenset()):
+        self._lock = threading.Lock()
+        self._write = write_enabled
+        self.pinned_scripts = frozenset(pinned_scripts)
+
+    @property
+    def write_enabled(self) -> bool:
+        return self._write
+
+    def set_write_enabled(self, on: bool) -> None:
+        with self._lock:
+            self._write = bool(on)
+
+    def check(self, args) -> None:
+        """Raise CommandNotAllowed unless the command may be sent right now."""
+        name = _name(args[0])
+        if name in ALLOWED:
+            return
+        if self._write and name in WRITE_ALLOWED:
+            if name == "EVALSHA" and (len(args) < 2 or _name_exact(args[1]) not in self.pinned_scripts):
+                raise CommandNotAllowed("EVALSHA is allowed only for a pinned script")
+            return
+        if name in WRITE_ALLOWED:
+            raise CommandNotAllowed(f"{name} is not allowed: this server is open read-only")
+        raise CommandNotAllowed(f"{name} is not allowed: Kelid does not send this command")
+
+    def check_wire(self, args) -> None:
+        """The same policy at the transport, plus the connection-setup commands redis-py sends itself."""
+        name = _name(args[0])
+        if name in HANDSHAKE:
+            if name == "CLIENT" and _sub(args) not in _CLIENT_SUBS:
+                raise CommandNotAllowed("CLIENT is allowed only for connection setup subcommands")
+            return
+        self.check(args)
+
+
+def _name_exact(a) -> str:
+    return a.decode("ascii", "replace").lower() if isinstance(a, (bytes, bytearray)) else str(a).lower()

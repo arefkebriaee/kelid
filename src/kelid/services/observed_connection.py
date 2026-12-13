@@ -8,7 +8,8 @@ from __future__ import annotations
 from collections import deque
 
 
-def observe(base, observer):
+def observe(base, observer, guard=None):
+    """``guard`` (a CommandGate) is checked before anything is written to the socket."""
     class ObservedConnection(base):
         def _kq(self) -> deque:
             q = self.__dict__.get("_kelid_tokens")
@@ -17,19 +18,35 @@ def observe(base, observer):
             return q
 
         def send_command(self, *args, **kwargs):
+            if guard is not None:
+                guard.check_wire(args)
             token = observer.begin(args)
             self._kq().append(token)
             try:
-                return super().send_command(*args, **kwargs)
+                result = super().send_command(*args, **kwargs)
             except BaseException as exc:
                 self._finish(False, f"{type(exc).__name__}: {exc}")
                 raise
+            mark = getattr(observer, "sent", None)
+            if mark is not None:
+                mark(token)
+            return result
 
         def pack_commands(self, commands):
             commands = list(commands)
+            if guard is not None:
+                for cmd in commands:
+                    guard.check_wire(tuple(cmd))
             for cmd in commands:
                 self._kq().append(observer.begin(tuple(cmd)))
             return super().pack_commands(commands)
+
+        def send_packed_command(self, command, check_health=True):
+            super().send_packed_command(command, check_health)
+            mark = getattr(observer, "sent", None)
+            if mark is not None:
+                for t in list(self._kq()):
+                    mark(t)
 
         def read_response(self, *args, **kwargs):
             try:

@@ -60,6 +60,7 @@ MIN_VALUE_W, MIN_VALUE_H = 424, 280
 MIN_LOG_W, MIN_LOG_H = 400, 120
 MIN_SERVER_DIALOG = (640, 520)
 MIN_GUIDE_DIALOG = (720, 480)
+MIN_CONFIRM_DIALOG = (520, 320)
 
 CHECK_ICON = (Path(__file__).parent / "assets" / "check.svg").as_posix()
 CHEVRON_ICON = (Path(__file__).parent / "assets" / "chevron.svg").as_posix()
@@ -231,6 +232,7 @@ QLabel#valueBanner { color: #F5B544; border: 1px solid #F5B544; border-radius: $
 QLabel#readonly, QLabel#staleChip, QLabel#valueType, QLabel#envPill {
   border: 1px solid #F5B544; border-radius: ${BADGE_R}px; padding: 0 ${PAD_BADGE}px;
   min-height: ${BADGE_BOX}px; min-width: ${BADGE_MIN}px; font-size: 11px; font-weight: 600; color: #F5B544; }
+QLabel#readonly[writing="true"] { color: #FF8A8A; border-color: #FF8A8A; }
 QLabel#valueType { border-color: #4A5268; color: #B4BAC8; }
 QLabel#valueType[typ="string"] { color:#7AA7FF; border-color:#7AA7FF; }
 QLabel#valueType[typ="hash"]   { color:#B79CFF; border-color:#B79CFF; }

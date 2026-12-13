@@ -7,6 +7,7 @@ from __future__ import annotations
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
 from dataclasses import replace
 from typing import Callable, Protocol
 
@@ -35,6 +36,8 @@ class CommandLog:
         self.capacity = capacity
         self.write_count = 0           # commands that reached the transport (not blocked, not markers)
         self.blocked_count = 0
+        self._op: int | None = None    # operation id stamped on entries while a write runs
+        self.guard = None              # CommandGate checked at the transport (ADR-0017); set by the Session
 
     # ---- writer side (worker thread) ---------------------------------------------
     def add_secret(self, secret: str | None) -> None:
@@ -42,12 +45,22 @@ class CommandLog:
             with self._lock:
                 self._secrets.add(secret.encode("utf-8", "surrogateescape"))
 
+    @contextmanager
+    def write_op(self, op_id: int):
+        """Entries begun inside this block belong to the write operation ``op_id`` (worker thread only)."""
+        self._op = op_id
+        try:
+            yield
+        finally:
+            self._op = None
+
     def _add(self, command: str, args: tuple[str, ...], status: str, error: str = "") -> LogEntry | None:
         with self._lock:
             if self._closed:
                 return None
             self._seq += 1
-            e = LogEntry(self._seq, time.time(), command, args, status, None, error)
+            e = LogEntry(self._seq, time.time(), command, args, status, None, error,
+                         self._op, "write" if self._op is not None else "read")
             if len(self._rows) == self._rows.maxlen:
                 self._overflow += 1
             self._rows.append(e)
@@ -66,6 +79,17 @@ class CommandLog:
             self.write_count += 1
         return e.seq
 
+    def sent(self, token: int) -> None:
+        """The transport wrote the whole command to the socket (a later loss means the outcome is unknown)."""
+        with self._lock:
+            item = self._pending.get(token)
+            if item is not None:
+                item[0].sent = True
+
+    def op_sent(self, op_id: int) -> bool:
+        with self._lock:
+            return any(e.sent for e in self._rows if e.op_id == op_id)
+
     def end(self, token: int, ok: bool, error: str = "") -> None:
         with self._lock:
             item = self._pending.pop(token, None)
@@ -74,6 +98,8 @@ class CommandLog:
             e, t0 = item
             e.duration_ms = (time.perf_counter() - t0) * 1000
             e.status = "ok" if ok else "error"
+            if not ok and e.origin == "write" and error == "disconnected":
+                e.status = "unknown"        # sent, reply lost: the outcome is not known (ADR-0021)
             e.error = error
             self._notify_locked()
 
@@ -92,7 +118,7 @@ class CommandLog:
         with self._lock:
             self._closed = True
             for e, _ in self._pending.values():
-                e.status, e.error = "error", "connection closed"
+                e.status, e.error = ("unknown" if e.origin == "write" else "error"), "connection closed"
             self._pending.clear()
             self._notify_locked()
 

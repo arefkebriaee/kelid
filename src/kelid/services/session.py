@@ -14,7 +14,11 @@ from typing import Callable
 
 from kelid.domain.profile import ConnectionProfile
 from kelid.services import command_gate
+from kelid.domain import write_results as wr
+from kelid.domain.write_commands import SetString, WriteCommand, plan as write_plan
+from kelid.services.audit_log import AuditSink, NullAudit, audit_line
 from kelid.services.command_log import CommandLog
+from kelid.services.write_ledger import WriteLedger
 from kelid.services.reconnect import (BackoffPolicy, ConnectionLost, ConnState, ConnStatus, Scheduler,
                                       is_connection_loss, is_fatal)
 from kelid.domain.paging import PAGE_ROWS, Deduper, Page, format_score
@@ -86,7 +90,8 @@ def _text(v) -> str:
 class Session:
     def __init__(self, profile: ConnectionProfile, password_provider: Callable[[], str | None],
                  opener=open_client, scheduler: Scheduler | None = None, policy: BackoffPolicy | None = None,
-                 clock: Callable[[], float] = time.monotonic, rnd: Callable[[], float] = random.random):
+                 clock: Callable[[], float] = time.monotonic, rnd: Callable[[], float] = random.random,
+                 audit: AuditSink | None = None):
         self.profile = profile
         self._password_provider = password_provider
         self._opener = opener
@@ -96,6 +101,10 @@ class Session:
         self._lock = threading.Lock()
         self.info: SessionInfo | None = None
         self.log = CommandLog()
+        self.gate = command_gate.CommandGate()      # read-only until set_write_enabled (ADR-0017)
+        self.log.guard = self.gate
+        self.ledger = WriteLedger()
+        self.audit: AuditSink = audit or NullAudit()
         self._connections = 0
         # reconnect state machine (T2.1)
         self._scheduler = scheduler
@@ -276,11 +285,87 @@ class Session:
             self._token += 1
             self._set_state(ConnState.STOPPED, self._attempt, self._error)
 
+    def set_write_enabled(self, on: bool, typed_name: str | None = None) -> Future:
+        """Switch writing on or off, ordered on the worker thread against in-flight work. Turning it
+        on for a prod-tagged profile needs the profile name typed exactly (SAFE-004). Off needs nothing."""
+        return self._submit_raw(self._set_write_enabled, on, typed_name)
+
+    def _set_write_enabled(self, on: bool, typed_name: str | None) -> bool:
+        if on and self.profile.env == "prod" and typed_name != self.profile.name:
+            raise PermissionError("Type the profile name to leave read-only on a prod server")
+        self.gate.set_write_enabled(on)
+        self.log.marker("-- writing " + ("enabled" if on else "disabled (read-only)"))
+        return self.gate.write_enabled
+
+    # ---- writes (ADR-0019, -0021): typed, gated, never retried ------------------------------
+    def write(self, cmd: WriteCommand) -> Future:
+        """Send one typed write. Resolves to a WriteResult value; never raises for a refused or lost write."""
+        return self._submit_raw(self._write, cmd)
+
+    def verify(self, op_id: int) -> Future:
+        """After an unknown outcome: read the key and say what is there. Never resubmits."""
+        return self._submit(self._verify, op_id)
+
+    def _write(self, cmd: WriteCommand) -> wr.WriteResult:
+        op = self.ledger.new_op()
+        result = self._write_inner(op, cmd)
+        self.audit.record(audit_line(self.profile.name, self.profile.env, self.info.db if self.info else self.profile.db,
+                                     cmd, op, type(result).__name__ + (":" + result.code if isinstance(result, wr.Rejected) else "")))
+        return result
+
+    def _write_inner(self, op: int, cmd: WriteCommand) -> wr.WriteResult:
+        import redis
+
+        if self._state is not ConnState.CONNECTED:
+            return wr.NotSent(op, f"Not connected ({self._state.value})")
+        steps = write_plan(cmd).steps
+        epoch = self._epoch
+        try:
+            with self.log.write_op(op):
+                reply = None
+                for step in steps:
+                    reply = self._exec(*step)
+        except command_gate.CommandNotAllowed as exc:
+            return wr.NotSent(op, str(exc))
+        except redis.exceptions.ResponseError as exc:
+            return wr.Rejected(op, wr.error_code(str(exc)), str(exc))
+        except BaseException as exc:
+            if not is_connection_loss(exc):
+                raise
+            sent = self.log.op_sent(op)
+            self._on_loss(exc, epoch)
+            if not sent:
+                return wr.NotSent(op, f"Connection lost before the command was sent: {exc}")
+            self.ledger.mark_unknown(op, cmd)
+            return wr.OutcomeUnknown(op, epoch, str(exc))
+        if isinstance(cmd, SetString) and cmd.mode == "create" and reply is None:
+            return wr.Exists(op)
+        return wr.Applied(op)
+
+    def _verify(self, op_id: int) -> str:
+        """'matches_new' | 'matches_old' | 'different' (only reads from the read allow-list)."""
+        cmd = self.ledger.get(op_id)
+        if cmd is None:
+            raise KeyError(f"operation {op_id} is not awaiting verification")
+        import redis
+
+        try:
+            if not int(self._exec("EXISTS", cmd.key)):
+                out = "matches_old" if cmd.mode == "create" else "different"
+            elif int(self._exec("STRLEN", cmd.key)) == len(cmd.value) and \
+                    bytes(self._exec("GETRANGE", cmd.key, 0, max(len(cmd.value) - 1, 0))) == cmd.value[:max(len(cmd.value), 0)]:
+                out = "matches_new"
+            else:
+                out = "different"
+        except redis.exceptions.ResponseError:
+            out = "different"                      # WRONGTYPE: someone put another type there
+        self.ledger.resolve(op_id)
+        return out
+
     def _gate(self, *args) -> None:
         """Gate check; a refusal is logged as blocked (never sent) and re-raised."""
-        name = args[0].decode("utf-8", "replace") if isinstance(args[0], (bytes, bytearray)) else str(args[0])
         try:
-            command_gate.check(name)
+            self.gate.check(args)
         except command_gate.CommandNotAllowed as exc:
             self.log.blocked(args, str(exc))
             raise

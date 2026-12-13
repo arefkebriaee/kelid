@@ -162,7 +162,7 @@ class BrowserView(QWidget):
         self._notice_timer.timeout.connect(lambda: self.notice.clear())
         self.selected_label = QLabel()
         self.selected_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        ro = QLabel("READ-ONLY")
+        ro = self.ro_badge = QLabel("READ-ONLY")
         ro.setObjectName("readonly")
         foot = QHBoxLayout()
         foot.setContentsMargins(theme.MARGIN_PANEL, theme.GAP_S, theme.MARGIN_PANEL, theme.GAP_S)
@@ -184,7 +184,14 @@ class BrowserView(QWidget):
         self.log_view.toggle_button = self.log_btn
         self.log_btn.clicked.connect(lambda: self.log_view.presenter.on_toggle())
         self.log_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.write_btn = QPushButton("Enable writing")
+        self.write_btn.setObjectName("segBtn")
+        self.write_btn.setAccessibleName("Enable writing")
+        self.write_btn.setToolTip("Allow create and edit on this server (asks for confirmation)")
+        self.write_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.write_btn.clicked.connect(lambda: self.presenter.on_toggle_write())
         foot.addWidget(self.selected_label)
+        foot.addWidget(self.write_btn)
         foot.addWidget(self.log_btn)
 
         outer = QVBoxLayout(self)
@@ -241,6 +248,15 @@ class BrowserView(QWidget):
         self.pill.setStyleSheet(f"background: {color};")
         self.server.setText(f"<b>{html.escape(name)}</b>  <span style='color:#9AA1B2'>{html.escape(address)}</span>")
         self.warn.setVisible(tls_unverified)
+
+    def set_write_state(self, writing: bool, can_toggle: bool) -> None:
+        self.ro_badge.setText("WRITING" if writing else "READ-ONLY")
+        self.ro_badge.setProperty("writing", writing)
+        self.ro_badge.style().unpolish(self.ro_badge)
+        self.ro_badge.style().polish(self.ro_badge)
+        self.write_btn.setText("Disable writing" if writing else "Enable writing")
+        self.write_btn.setAccessibleName(self.write_btn.text())
+        self.write_btn.setEnabled(can_toggle)
 
     def set_connection_state(self, state: str, text: str) -> None:
         glyph = {"connected": "●  ", "reconnecting": "⟳ ", "disconnected": "✕ "}.get(state, "")
