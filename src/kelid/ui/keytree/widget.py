@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QModelIndex, QTimer, Qt, Signal
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableView
 
 from kelid.ui.keytree.delegate import RowDelegate
@@ -32,6 +33,7 @@ class KeyTreeWidget(QTableView):
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setFrameShape(QTableView.Shape.NoFrame)
+        self.setMouseTracking(True)
         self._pub = QTimer(self)
         self._pub.setSingleShot(True)
         self._pub.setInterval(100)
@@ -83,6 +85,20 @@ class KeyTreeWidget(QTableView):
 
     def keyPressEvent(self, e) -> None:
         idx = self.currentIndex()
+        if idx.isValid():
+            k = e.key()
+            if k == Qt.Key.Key_Right and self._model.is_folder(idx.row()):
+                if not self._model.expand(idx.row()):
+                    self.setCurrentIndex(self._model.index(idx.row() + 1))
+                return
+            if k == Qt.Key.Key_Left and self._model.is_folder(idx.row()):
+                self._model.collapse(idx.row())
+                return
+            if k == Qt.Key.Key_C and e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                row = idx.data(ROLE_ROW)
+                text = row[7].decode("utf-8", "backslashreplace") if row[7] else row[0]
+                QGuiApplication.clipboard().setText(text)
+                return
         if idx.isValid() and e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
             self._on_clicked(idx)
             return

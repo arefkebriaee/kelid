@@ -23,6 +23,7 @@ class MainWindowView(QMainWindow):
         self.resize(1100, 680)
 
         self.sidebar = QTreeWidget()
+        self.sidebar.setObjectName("sidebar")
         self.sidebar.setHeaderHidden(True)
         self.sidebar.setMinimumWidth(220)
         self.sidebar.setIndentation(14)

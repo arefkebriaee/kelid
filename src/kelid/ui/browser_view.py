@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFontDatabase
+from PySide6.QtGui import QFontDatabase, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QPlainTextEdit, QPushButton, QSplitter, QStackedWidget, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
@@ -22,7 +22,8 @@ class BrowserView(QWidget):
         self.server = QLabel()
         self.state = QLabel(objectName="muted")
         self.pattern = QLineEdit(placeholderText="Match pattern, e.g. user:*  (Enter to scan)")
-        self.scan_btn = QPushButton("Scan")
+        self.pattern.setClearButtonEnabled(True)
+        self.scan_btn = QPushButton("Scan", objectName="primary")
         self.stop_btn = QPushButton("Stop")
         self.warn = QLabel("TLS verification is off for this server", objectName="warn")
 
@@ -63,13 +64,13 @@ class BrowserView(QWidget):
         self.value_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.value_table.verticalHeader().setVisible(False)
         self.value_table.horizontalHeader().setStretchLastSection(True)
-        self.value_hint = QLabel("Select a key to see its value.", alignment=Qt.AlignmentFlag.AlignCenter, objectName="muted")
+        self.value_hint = QLabel("No key selected\nClick a key in the tree to read its value", alignment=Qt.AlignmentFlag.AlignCenter, objectName="muted")
         self.value_stack = QStackedWidget()
         for w in (self.value_hint, self.value_text, self.value_table):
             self.value_stack.addWidget(w)
         value_box = QWidget()
         vcol = QVBoxLayout(value_box)
-        vcol.setContentsMargins(0, 6, 0, 0)
+        vcol.setContentsMargins(12, 6, 0, 0)
         vhead = QHBoxLayout()
         vhead.addWidget(self.value_title, 1)
         vhead.addWidget(self.value_note)
@@ -83,18 +84,23 @@ class BrowserView(QWidget):
         col.addLayout(top)
         col.addWidget(self.warn)
         col.addLayout(bar)
-        self.split = QSplitter(Qt.Orientation.Vertical)
+        self.split = QSplitter(Qt.Orientation.Horizontal)
         self.split.addWidget(self.stack)
         self.split.addWidget(value_box)
-        self.split.setStretchFactor(0, 3)
-        self.split.setStretchFactor(1, 2)
+        self.split.setStretchFactor(0, 2)
+        self.split.setStretchFactor(1, 3)
         self.split.setChildrenCollapsible(False)
+        self.split.setHandleWidth(1)
+        self.split.setSizes([520, 760])
+        self.stack.setMinimumWidth(300)
+        value_box.setMinimumWidth(320)
+        value_box.setObjectName("valuebox")
         col.addWidget(self.split, 1)
         self.info_label = QLabel()
         self.progress_label = QLabel()
         self.selected_label = QLabel()
         ro = QLabel("READ-ONLY")
-        ro.setObjectName("muted")
+        ro.setObjectName("readonly")
         foot = QHBoxLayout()
         foot.setContentsMargins(12, 4, 12, 4)
         foot.setSpacing(16)
@@ -109,14 +115,28 @@ class BrowserView(QWidget):
         outer.setSpacing(0)
         outer.addWidget(self.stripe)
         outer.addWidget(body, 1)
-        outer.addLayout(foot)
+        statusbar = QWidget(objectName="statusbar")
+        statusbar.setLayout(foot)
+        outer.addWidget(statusbar)
 
+        self.pattern.setToolTip("* any characters, ? one character, [ab] a set  ·  Esc clears  ·  Ctrl+F focuses")
+        self.keys.setAccessibleName("Keys")
+        self.pattern.setAccessibleName("Key pattern")
+        QShortcut(QKeySequence("Ctrl+F"), self, activated=lambda: (self.pattern.setFocus(), self.pattern.selectAll()))
+        QShortcut(QKeySequence("Esc"), self.pattern, activated=self._escape_pattern,
+                  context=Qt.ShortcutContext.WidgetShortcut)
         self.scan_btn.clicked.connect(lambda: self.presenter.on_scan_clicked(self.pattern.text()))
         self.pattern.returnPressed.connect(lambda: self.presenter.on_scan_clicked(self.pattern.text()))
         self.stop_btn.clicked.connect(lambda: self.presenter.on_stop_clicked())
         self.retry_btn.clicked.connect(lambda: self.presenter.on_retry_clicked())
         self.keys.key_selected.connect(lambda k, t, ttl: self.presenter.on_key_selected(k, t, ttl))
         self.keys.folder_selected.connect(lambda n: self.presenter.on_folder_selected(n))
+
+    def _escape_pattern(self) -> None:
+        if self.pattern.text():
+            self.pattern.clear()
+        else:
+            self.keys.setFocus()
 
     def set_presenter(self, presenter) -> None:
         self.presenter = presenter
@@ -130,7 +150,9 @@ class BrowserView(QWidget):
         self.warn.setVisible(tls_unverified)
 
     def set_connection_state(self, state: str, text: str) -> None:
-        self.state.setText(text)
+        self.state.setText(("●  " if state == "connected" else "") + text)
+        self.state.setObjectName("ok" if state == "connected" else "muted")
+        self.state.setStyle(self.state.style())
         self.stack.setCurrentIndex(1 if state == "failed" else 0)
         self.retry_btn.setVisible(state == "failed")
 
@@ -172,7 +194,7 @@ class BrowserView(QWidget):
         self.value_title.clear()
         self.value_note.clear()
         self.value_stack.setCurrentWidget(self.value_hint)
-        self.value_hint.setText("Select a key to see its value.")
+        self.value_hint.setText("No key selected\nClick a key in the tree to read its value")
 
     def show_value_loading(self, title: str) -> None:
         self.value_title.setText(title)

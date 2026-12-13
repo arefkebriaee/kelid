@@ -85,11 +85,13 @@ class FlatTreeModel(QAbstractItemModel):
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
         if not index.isValid():
             return None
-        if role not in (ROLE_ROW, Qt.ItemDataRole.DisplayRole):
+        if role not in (ROLE_ROW, Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
             return None
         si, g, cr = self._locate(index.row())
         ref, name, aux = self.t.child(g.fid, cr)
         d = self.t.delim
+        if role == Qt.ItemDataRole.ToolTipRole:
+            return _disp(name) if ref < 0 else None
         if role == Qt.ItemDataRole.DisplayRole:
             return _disp(name) if ref >= 0 else _disp(_leaf_name(name, d))
         if ref >= 0:
