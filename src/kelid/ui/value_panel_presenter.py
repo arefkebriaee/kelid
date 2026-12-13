@@ -69,6 +69,13 @@ class ValuePanelPresenter:
         gen = self._gen
         self._watch(self._session.open_value(key), lambda r: self._on_head(r, gen))
 
+    def current_key(self) -> bytes | None:
+        return self._key or None
+
+    def unavailable(self) -> None:
+        self._gen += 1
+        self._view.show_message("Not available while disconnected", "This value can be read after Kelid reconnects.", False)
+
     def clear(self) -> None:
         self._gen += 1
         self._reset()

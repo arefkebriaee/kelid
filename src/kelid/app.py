@@ -41,13 +41,13 @@ def main() -> int:
     def open_browser(profile: ConnectionProfile, events) -> BrowserPresenter:
         # the password is read inside the session thread: the keychain may block
         pw = (lambda: secrets.get(profile.id)) if profile.has_password else (lambda: None)
-        session = Session(profile, pw)
+        session = Session(profile, pw, scheduler=scheduler)
         view = BrowserView()
         vp = ValuePanelPresenter(view.value_panel, session, watch)
         view.value_panel.set_presenter(vp)
         lp = CommandLogPresenter(view.log_view, session.log, scheduler, profile.name)
         view.log_view.set_presenter(lp)
-        bp = BrowserPresenter(view, session, watch, profile, events, vp, lp)
+        bp = BrowserPresenter(view, session, watch, profile, events, vp, lp, scheduler)
         view.set_presenter(bp)
         window.add_panel(profile.id, view)
         bp.on_opened()

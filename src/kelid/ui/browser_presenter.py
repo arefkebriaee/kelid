@@ -1,10 +1,12 @@
 """Presenter for a server's key browser window. Never touches widgets: only calls view methods."""
 from __future__ import annotations
 
+import time
 from typing import Callable, Protocol
 
 from kelid.domain.profile import ConnectionProfile
 from kelid.services.connection_tester import classify_error
+from kelid.services.reconnect import ConnectionLost, ConnState, ConnStatus, Scheduler
 from kelid.domain.format import describe_ttl, show_bytes
 from kelid.services.session import ScanPage, Session, SessionInfo
 from kelid.ui.command_log_presenter import CommandLogPresenter
@@ -34,6 +36,8 @@ class BrowserView(Protocol):
     def show_progress(self, loaded: int, dbsize: int | None, scanning: bool, note: str) -> None: ...
     def show_scan_error(self, text: str) -> None: ...
     def show_selected(self, text: str) -> None: ...
+    def set_reconnect_banner(self, text: str, kind: str, can_retry: bool, can_stop: bool) -> None: ...  # kind: ""|warn|error|ok
+    def set_stale(self, stale: bool) -> None: ...
 
 
 class BrowserEvents(Protocol):
@@ -53,9 +57,15 @@ Watch = Callable[[object, Callable[[object], None]], None]
 class BrowserPresenter:
     def __init__(self, view: BrowserView, session: Session, watch: Watch, profile: ConnectionProfile,
                  events: BrowserEvents | None = None, value: ValuePanelPresenter | None = None,
-                 log: CommandLogPresenter | None = None):
+                 log: CommandLogPresenter | None = None, scheduler: Scheduler | None = None):
         self._view = view
         self._log = log
+        self._scheduler = scheduler
+        self._lost = False             # the connection dropped after it had been up (reconnect flow)
+        self._tick_token = 0
+        self._resume_key: bytes | None = None
+        if hasattr(session, "subscribe_state"):
+            session.subscribe_state(self._state_from_worker)
         self._value = value or ValuePanelPresenter(view.value_panel, session, watch)  # type: ignore[attr-defined]
         self._events: BrowserEvents = events or _NoEvents()
         self._session = session
@@ -137,7 +147,10 @@ class BrowserPresenter:
     def on_key_selected(self, key: bytes, typ: str, ttl: int) -> None:
         self._view.show_selected(f"{show_bytes(key)}    {typ}    {describe_ttl(ttl)}")
         if not self._connected:
-            self._value.clear()
+            if self._lost:
+                self._value.unavailable()
+            else:
+                self._value.clear()
             return
         self._value.open(key)
 
@@ -153,6 +166,79 @@ class BrowserPresenter:
             self._log.close()
         self._session.close()
 
+    # ---- reconnect (T2.1) ------------------------------------------------------------
+    def on_retry_now_clicked(self) -> None:
+        self._session.retry_now()
+
+    def on_stop_reconnect_clicked(self) -> None:
+        self._session.stop_reconnect()
+
+    def _state_from_worker(self, st: ConnStatus) -> None:
+        """Called on the thread that changed the state: hop to the UI thread."""
+        if self._scheduler is not None:
+            self._scheduler.post_delayed(0, lambda: self.on_conn_state(st))
+        else:
+            self.on_conn_state(st)
+
+    def on_conn_state(self, st: ConnStatus) -> None:
+        if self._closed:
+            return
+        p = self._profile
+        if st.state is ConnState.RECONNECTING:
+            if not self._lost:
+                self._lost = True
+                self._resume_key = self._value.current_key()
+                was_scanning = self._scanning
+                self._gen += 1                       # drop in-flight scan pages
+                self._scanning = False
+                self._connected = False
+                self._view.set_controls(False, False)
+                self._view.set_stale(True)
+                if was_scanning:
+                    self._view.show_progress(self._loaded, self._dbsize, False, "Connection lost: scan interrupted (partial)")
+            self._events.on_state(p.id, "reconnecting", f"Reconnecting · DB {self._session.profile.db}")
+            self._view.set_connection_state("reconnecting", "Reconnecting…")
+            self._tick_token += 1
+            self._tick(self._tick_token, st, time.monotonic())
+        elif st.state in (ConnState.STOPPED, ConnState.FAILED) and self._lost:
+            self._tick_token += 1
+            n = st.attempt
+            why = f" Server said: {st.error}" if st.error else ""
+            text = (f"Could not reconnect after {n} attempt{'s' if n != 1 else ''}.{why}" if st.state is ConnState.FAILED
+                    else f"Reconnecting stopped.{why}")
+            self._events.on_state(p.id, "failed", "Disconnected")
+            self._view.set_connection_state("disconnected", "Disconnected")
+            self._view.set_reconnect_banner(text, "error", True, False)
+        elif st.state is ConnState.CONNECTED and self._lost:
+            self._lost = False
+            self._tick_token += 1
+            self._view.set_stale(False)
+            self._view.set_reconnect_banner("✓ Reconnected", "ok", False, False)
+            if self._scheduler is not None:
+                tok = self._tick_token
+                self._scheduler.post_delayed(4000, lambda: self._clear_toast(tok))
+            key = self._resume_key
+            self._gen += 1
+            self._on_connected(self._session.info, self._gen)     # refresh keyspace and rescan with the same pattern
+            if key:
+                self._value.open(key)
+
+    def _clear_toast(self, token: int) -> None:
+        if token == self._tick_token and not self._lost and not self._closed:
+            self._view.set_reconnect_banner("", "", False, False)
+
+    def _tick(self, token: int, st: ConnStatus, t0: float) -> None:
+        if token != self._tick_token or self._closed or not self._lost:
+            return
+        left = max(0, round((st.retry_in or 0) - (time.monotonic() - t0)))
+        if st.retry_in is not None and left > 0:
+            text = f"Connection lost. Reconnecting in {left}s (attempt {st.attempt})"
+        else:
+            text = f"Reconnecting… (attempt {st.attempt})"
+        self._view.set_reconnect_banner(text, "warn", True, True)
+        if self._scheduler is not None and left > 0:
+            self._scheduler.post_delayed(1000, lambda: self._tick(token, st, t0))
+
     # ---- connect ---------------------------------------------------------------
     def _connect(self) -> None:
         self._gen += 1
@@ -167,6 +253,8 @@ class BrowserPresenter:
         if gen != self._gen or self._closed:
             return
         if isinstance(result, BaseException):
+            if self._lost or isinstance(result, ConnectionLost):
+                return                  # the reconnect flow (on_conn_state) owns this
             label, message = classify_error(result)
             self._connected = False
             self._events.on_state(self._profile.id, "failed", label)

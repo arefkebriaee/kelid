@@ -290,6 +290,8 @@ def session_with(data):
     c = PagerClient(data)
     s = Session(ConnectionProfile(name="t"), lambda: None, opener=lambda p, pw, log=None: (c, 3, "Redis", "7.0"))
     s._client = c
+    from kelid.services.reconnect import ConnState
+    s._state = ConnState.CONNECTED
     return s, c
 
 

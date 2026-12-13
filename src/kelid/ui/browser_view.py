@@ -94,6 +94,22 @@ class BrowserView(QWidget):
         col.setContentsMargins(12, 8, 12, 0)
         col.addLayout(top)
         col.addWidget(self.warn)
+        self.banner_text = QLabel(wordWrap=True)
+        self.banner_text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.banner_retry = QPushButton("Retry now")
+        self.banner_retry.setShortcut("Ctrl+R")
+        self.banner_retry.clicked.connect(lambda: self.presenter.on_retry_now_clicked())
+        self.banner_stop = QPushButton("Stop")
+        self.banner_stop.clicked.connect(lambda: self.presenter.on_stop_reconnect_clicked())
+        brow = QHBoxLayout()
+        brow.setContentsMargins(10, 4, 8, 4)
+        brow.addWidget(self.banner_text, 1)
+        brow.addWidget(self.banner_retry)
+        brow.addWidget(self.banner_stop)
+        self.banner = QWidget(objectName="reconnectBanner")
+        self.banner.setLayout(brow)
+        self.banner.hide()
+        col.addWidget(self.banner)
         col.addLayout(bar)
         col.addWidget(self.chip_bar)
         self.split = QSplitter(Qt.Orientation.Horizontal)
@@ -182,11 +198,33 @@ class BrowserView(QWidget):
         self.warn.setVisible(tls_unverified)
 
     def set_connection_state(self, state: str, text: str) -> None:
-        self.state.setText(("●  " if state == "connected" else "") + text)
-        self.state.setObjectName("ok" if state == "connected" else "muted")
+        glyph = {"connected": "●  ", "reconnecting": "⟳ ", "disconnected": "✕ "}.get(state, "")
+        self.state.setText(glyph + text)
+        self.state.setObjectName({"connected": "ok", "reconnecting": "warnText", "disconnected": "errText"}.get(state, "muted"))
         self.state.setStyle(self.state.style())
-        self.stack.setCurrentIndex(1 if state == "failed" else 0)
-        self.retry_btn.setVisible(state == "failed")
+        if state in ("connecting", "connected", "failed"):
+            self.stack.setCurrentIndex(1 if state == "failed" else 0)
+            self.retry_btn.setVisible(state == "failed")
+
+    def set_reconnect_banner(self, text: str, kind: str, can_retry: bool, can_stop: bool) -> None:
+        self.banner.setVisible(bool(text))
+        self.banner_text.setText(text)
+        self.banner.setProperty("kind", kind or "warn")
+        self.banner.style().unpolish(self.banner)
+        self.banner.style().polish(self.banner)
+        self.banner_retry.setVisible(can_retry)
+        self.banner_stop.setVisible(can_stop)
+        self.banner_text.setAccessibleName("Connection status")
+
+    def set_stale(self, stale: bool) -> None:
+        from PySide6.QtWidgets import QGraphicsOpacityEffect
+        for w in (self.stack, self.value_panel):
+            if stale:
+                eff = QGraphicsOpacityEffect(w)
+                eff.setOpacity(0.6)
+                w.setGraphicsEffect(eff)
+            else:
+                w.setGraphicsEffect(None)
 
     def show_connect_error(self, headline: str, detail: str) -> None:
         self.error.setText(f"{headline}\n\nServer said: {detail}")

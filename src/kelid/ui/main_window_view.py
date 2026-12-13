@@ -163,11 +163,12 @@ class MainWindowView(QMainWindow):
             return
         self._clear_children(item)
         if state != "connected":
-            note = QTreeWidgetItem([text if state == "connecting" else f"{text} (see the panel)"])
+            note = QTreeWidgetItem([("⟳ " + text) if state == "reconnecting" else text if state == "connecting"
+                                    else f"✕ {text} (see the panel)"])
             note.setData(0, _KIND, "note")
             note.setData(0, _SERVER_ID, profile_id)
             note.setFlags(Qt.ItemFlag.ItemIsEnabled)
-            note.setForeground(0, QColor("#9AA1B2" if state == "connecting" else "#F97066"))
+            note.setForeground(0, QColor({"connecting": "#9AA1B2", "reconnecting": "#F5B544"}.get(state, "#F97066")))
             item.addChild(note)
             item.setExpanded(True)
 

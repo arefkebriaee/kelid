@@ -34,7 +34,7 @@ def make_client(p: ConnectionProfile, password: str | None, protocol: int | None
     kw: dict = dict(
         host=p.host, port=p.port, db=p.db,
         username=p.username or None, password=password or None,
-        socket_connect_timeout=p.connect_timeout, socket_timeout=p.command_timeout,
+        socket_connect_timeout=p.connect_timeout, socket_timeout=p.command_timeout, socket_keepalive=True,
         # no hidden retries: failures surface at once with their classified message
         retry=redis.retry.Retry(redis.backoff.NoBackoff(), 0),
         driver_info=None,      # no CLIENT SETINFO: every command Kelid sends is a read

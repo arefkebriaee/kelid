@@ -5,7 +5,9 @@ the UI or another session (FR-CONN-019, FR-CONN-035). Methods return concurrent 
 """
 from __future__ import annotations
 
+import random
 import threading
+import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import Callable
@@ -13,6 +15,8 @@ from typing import Callable
 from kelid.domain.profile import ConnectionProfile
 from kelid.services import command_gate
 from kelid.services.command_log import CommandLog
+from kelid.services.reconnect import (BackoffPolicy, ConnectionLost, ConnState, ConnStatus, Scheduler,
+                                      is_connection_loss, is_fatal)
 from kelid.domain.paging import PAGE_ROWS, Deduper, Page, format_score
 from kelid.services.client_factory import open_client
 
@@ -81,7 +85,8 @@ def _text(v) -> str:
 
 class Session:
     def __init__(self, profile: ConnectionProfile, password_provider: Callable[[], str | None],
-                 opener=open_client):
+                 opener=open_client, scheduler: Scheduler | None = None, policy: BackoffPolicy | None = None,
+                 clock: Callable[[], float] = time.monotonic, rnd: Callable[[], float] = random.random):
         self.profile = profile
         self._password_provider = password_provider
         self._opener = opener
@@ -92,10 +97,22 @@ class Session:
         self.info: SessionInfo | None = None
         self.log = CommandLog()
         self._connections = 0
+        # reconnect state machine (T2.1)
+        self._scheduler = scheduler
+        self._policy = policy or BackoffPolicy()
+        self._clock, self._rnd = clock, rnd
+        self._state = ConnState.DISCONNECTED
+        self._attempt = 0
+        self._epoch = 0
+        self._token = 0              # bumps to cancel a pending retry timer
+        self._hb = 0                 # bumps to cancel the heartbeat chain
+        self._error = ""
+        self._retry_in: float | None = None
+        self._subs: list[Callable[[ConnStatus], None]] = []
 
     # ---- public API: every method returns a Future ----------------------------
     def connect(self) -> Future:
-        return self._submit(self._connect)
+        return self._submit_raw(self._connect)
 
     def scan_page(self, cursor: int, match: str | None, count: int = 1000) -> Future:
         return self._submit(self._scan_page, cursor, match, count)
@@ -120,7 +137,7 @@ class Session:
         return self._submit(self._read_page, key, typ, cursor, count, seen)
 
     def switch_db(self, db: int) -> Future:
-        return self._submit(self._switch_db, db)
+        return self._submit_raw(self._switch_db, db)
 
     def close(self) -> None:
         with self._lock:
@@ -131,17 +148,133 @@ class Session:
             self._pool.submit(self._close_client)
         except RuntimeError:
             pass
+        self._token += 1
+        self._hb += 1
         self._pool.shutdown(wait=False)
         self.log.close()
 
     # ---- worker-thread side ----------------------------------------------------
     def _submit(self, fn, *args) -> Future:
+        """Guarded submit: reads fail fast while the connection is down, and a lost socket starts a reconnect."""
+        return self._submit_raw(self._guarded, fn, *args)
+
+    def _submit_raw(self, fn, *args) -> Future:
         try:
             return self._pool.submit(fn, *args)
         except RuntimeError:  # closed
             f: Future = Future()
             f.set_exception(RuntimeError("Session is closed"))
             return f
+
+    def _guarded(self, fn, *args):
+        if self._state is not ConnState.CONNECTED:
+            raise ConnectionLost(f"Not connected ({self._state.value})", self._epoch)
+        epoch = self._epoch
+        try:
+            return fn(*args)
+        except command_gate.CommandNotAllowed:
+            raise
+        except BaseException as exc:
+            if is_connection_loss(exc) and not isinstance(exc, ConnectionLost):
+                self._on_loss(exc, epoch)
+                raise ConnectionLost(str(exc), epoch) from exc
+            raise
+
+    # ---- connection state machine -----------------------------------------------------------
+    @property
+    def status(self) -> ConnStatus:
+        return ConnStatus(self._state, self._attempt, self._retry_in, self._error, self._epoch, self._policy.max_attempts)
+
+    @property
+    def epoch(self) -> int:
+        return self._epoch
+
+    def subscribe_state(self, cb: Callable[[ConnStatus], None]) -> None:
+        """cb(status) runs on the thread that changed the state (worker or timer thread): hop before touching UI."""
+        self._subs.append(cb)
+
+    def _set_state(self, state: ConnState, attempt: int = 0, error: str = "", retry_in: float | None = None) -> None:
+        self._state, self._attempt, self._error, self._retry_in = state, attempt, error, retry_in
+        st = self.status
+        for cb in list(self._subs):
+            try:
+                cb(st)
+            except Exception:
+                pass
+
+    def _start_heartbeat(self) -> None:
+        if self._scheduler is None or not self._policy.heartbeat_s:
+            return
+        self._hb += 1
+        self._beat_later(self._hb)
+
+    def _beat_later(self, token: int) -> None:
+        self._scheduler.post_delayed(int(self._policy.heartbeat_s * 1000), lambda: self._beat(token))   # type: ignore[union-attr]
+
+    def _beat(self, token: int) -> None:
+        if token != self._hb or self._closed or self._state is not ConnState.CONNECTED:
+            return                                  # a new connection (or a loss) started its own chain
+        self._submit(lambda: self._exec("PING"))    # guarded: a dead socket starts the reconnect
+        self._beat_later(token)
+
+    def _on_loss(self, exc: BaseException, epoch: int) -> None:
+        """Worker thread. Ignore a loss reported by an older connection (a late failure after a reconnect)."""
+        if self._closed or epoch != self._epoch or self._state is not ConnState.CONNECTED:
+            return
+        self._close_client()
+        if self._scheduler is None:
+            self._set_state(ConnState.STOPPED, 0, str(exc))
+            return
+        self.log.marker(f"-- connection lost: {type(exc).__name__}")
+        self._plan_next(1, str(exc))
+
+    def _plan_next(self, attempt: int, error: str) -> None:
+        delay = self._policy.delay(attempt, self._rnd)
+        self._token += 1
+        token = self._token
+        self._set_state(ConnState.RECONNECTING, attempt, error, delay)
+        self._scheduler.post_delayed(int(delay * 1000), lambda: self._fire(token))   # type: ignore[union-attr]
+
+    def _fire(self, token: int) -> None:
+        if token != self._token or self._closed or self._state is not ConnState.RECONNECTING:
+            return
+        self._submit_raw(self._reconnect_attempt, token)
+
+    def _reconnect_attempt(self, token: int) -> None:
+        if token != self._token or self._closed or self._state is not ConnState.RECONNECTING:
+            return
+        attempt = self._attempt
+        self.log.marker(f"-- reconnecting, attempt {attempt}")
+        try:
+            self._connect_inner()
+        except BaseException as exc:
+            if self._closed:
+                return
+            if is_fatal(exc) or not is_connection_loss(exc):
+                self._set_state(ConnState.FAILED, attempt, str(exc))
+            elif self._policy.max_attempts and attempt >= self._policy.max_attempts:
+                self._set_state(ConnState.FAILED, attempt, str(exc))
+            else:
+                self._plan_next(attempt + 1, str(exc))
+            return
+        self._epoch += 1
+        self._set_state(ConnState.CONNECTED)
+        self._start_heartbeat()
+
+    def retry_now(self) -> None:
+        """Dial at once (from reconnecting, stopped or failed). The attempt counter restarts unless already retrying."""
+        if self._closed or self._state in (ConnState.CONNECTED, ConnState.CONNECTING):
+            return
+        self._token += 1
+        token = self._token
+        attempt = self._attempt if self._state is ConnState.RECONNECTING and self._attempt else 1
+        self._set_state(ConnState.RECONNECTING, attempt, self._error, 0.0)
+        self._submit_raw(self._reconnect_attempt, token)
+
+    def stop_reconnect(self) -> None:
+        if self._state is ConnState.RECONNECTING:
+            self._token += 1
+            self._set_state(ConnState.STOPPED, self._attempt, self._error)
 
     def _gate(self, *args) -> None:
         """Gate check; a refusal is logged as blocked (never sent) and re-raised."""
@@ -157,6 +290,19 @@ class Session:
         return self._client.execute_command(*args)
 
     def _connect(self) -> SessionInfo:
+        """First connect, or a manual retry after a failure: no automatic retries (the user sees the error)."""
+        self._set_state(ConnState.CONNECTING)
+        try:
+            info = self._connect_inner()
+        except BaseException as exc:
+            self._set_state(ConnState.FAILED, 0, str(exc))
+            raise
+        self._epoch += 1
+        self._set_state(ConnState.CONNECTED)
+        self._start_heartbeat()
+        return info
+
+    def _connect_inner(self) -> SessionInfo:
         self._close_client()
         password = self._password_provider()
         self.log.add_secret(password)
@@ -179,8 +325,21 @@ class Session:
 
     def _switch_db(self, db: int) -> SessionInfo:
         assert self.info is not None
+        previous = self.profile
         self.profile = replace(self.profile, db=db)
-        self._connect()
+        try:
+            self._connect_inner()
+        except BaseException as exc:
+            self.profile = previous                  # a failed switch must not leave the wrong db for a reconnect
+            if is_connection_loss(exc):
+                self._on_loss(exc, self._epoch)
+            else:
+                try:
+                    self._connect_inner()            # the old client was closed: go back to the old database
+                except BaseException:
+                    pass
+            raise
+        self._epoch += 1                             # the old connection's late failures must not count
         return self.info
 
     def _scan_page(self, cursor: int, match: str | None, count: int) -> ScanPage:
@@ -198,6 +357,9 @@ class Session:
                 self._gate("TYPE", k); pipe.execute_command("TYPE", k)
                 self._gate("PTTL", k); pipe.execute_command("PTTL", k)
             out = pipe.execute(raise_on_error=False)
+            for r in out:                            # a dead socket must not be hidden as type "other"
+                if isinstance(r, BaseException) and is_connection_loss(r):
+                    raise r
             for i in range(len(keys)):
                 t, ms = out[2 * i], out[2 * i + 1]
                 t = _text(t) if not isinstance(t, Exception) else "other"

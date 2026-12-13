@@ -93,4 +93,10 @@ QToolButton#copyBtn:focus { border: 2px solid #A5ABFF; }
 QToolButton#copyBtn:disabled { color: #6B7384; }
 QPlainTextEdit#valueEdit { border: none; padding: 8px; selection-background-color: #2A2F5C; selection-color: #E8EAF0; }
 QTableWidget#pagedTable::item:hover { background: #1B2030; }
+
+QWidget#reconnectBanner { background: #161A23; border-left: 3px solid #F5B544; }
+QWidget#reconnectBanner[kind="error"] { border-left-color: #FF8A80; }
+QWidget#reconnectBanner[kind="ok"] { border-left-color: #4ADE80; }
+QLabel#warnText { color: #F5B544; }
+QLabel#errText { color: #FF8A80; }
 """

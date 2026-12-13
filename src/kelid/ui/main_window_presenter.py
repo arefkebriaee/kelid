@@ -112,7 +112,7 @@ class MainWindowPresenter:
         if profile_id not in self._open:
             return
         self._state[profile_id] = (state, text)
-        if state == "failed":
+        if state in ("failed", "disconnected"):
             self._dbs.pop(profile_id, None)
         self._view.set_server_state(profile_id, state, text)
 
