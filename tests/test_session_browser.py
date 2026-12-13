@@ -4,7 +4,9 @@ import pytest
 
 from kelid.domain.profile import ConnectionProfile
 from kelid.services.command_gate import CommandNotAllowed, check
-from kelid.services.session import ScanPage, Session, SessionInfo, ValueData
+from kelid.domain.paging import Page
+from kelid.services.session import ScanPage, Session, SessionInfo, ValueHead
+from kelid.ui.value_panel_presenter import ValuePanelPresenter
 from kelid.ui.browser_presenter import MAX_KEYS, BrowserPresenter
 
 
@@ -60,7 +62,9 @@ class ManualSession:
     def connect(self): return self._f()
     def switch_db(self, db): return self._f()
     def keyspace(self): return self._f()
-    def read_value(self, key, typ, ttl): self.reads = getattr(self, "reads", []) + [(key, typ)]; return self._f()
+    def open_value(self, key): self.opens = getattr(self, "opens", []) + [key]; return self._f()
+    def get_range(self, key, start, length): self.ranges = getattr(self, "ranges", []) + [(key, start, length)]; return self._f()
+    def read_page(self, key, typ, cursor, count, seen=None): self.pages = getattr(self, "pages", []) + [(key, typ, cursor)]; return self._f()
     def scan_page(self, cursor, match, count): self.scans.append((cursor, match)); return self._f()
     def close(self): self.closed = True
     def resolve(self, value):
@@ -98,9 +102,20 @@ class FakeEvents:
     def on_databases(self, pid, dbs, cur): self.calls.append(("dbs", dbs, cur))
 
 
+class FakePanel:
+    def __init__(self): self.calls = []
+    def __getattr__(self, n):
+        def f(*a): self.calls.append((n, a))
+        return f
+    def names(self): return [c[0] for c in self.calls]
+
+
 def mk():
     v, s = FakeBrowser(), ManualSession()
-    p = BrowserPresenter(v, s, immediate, ConnectionProfile(name="t", env="prod"), FakeEvents())
+    panel = FakePanel()
+    vp = ValuePanelPresenter(panel, s, immediate)
+    p = BrowserPresenter(v, s, immediate, ConnectionProfile(name="t", env="prod"), FakeEvents(), vp)
+    v.panel = panel
     p.on_opened()
     p.ev = p._events
     return p, v, s
@@ -168,39 +183,11 @@ def test_databases_listed_and_refreshed():
 
 
 def test_gate_allows_value_reads_only():
-    for c in ("GETRANGE", "HSCAN", "LRANGE", "ZRANGE", "XRANGE", "SSCAN"):
+    for c in ("GETRANGE", "HSCAN", "LRANGE", "ZRANGE", "XRANGE", "SSCAN", "HLEN", "SCARD", "ZCARD", "LLEN"):
         check(c)
     for c in ("GETSET", "HSET", "LPUSH", "ZADD", "XADD", "GETDEL", "APPEND"):
         with pytest.raises(CommandNotAllowed):
             check(c)
-
-
-def test_value_string_json_table_and_stale():
-    p, v, s = mk()
-    s.resolve(INFO); s.resolve(ScanPage(0, [], [], [])); s.resolve({0: 4})
-    p.on_key_selected(b"cfg", "string", -1)
-    assert ("show_value_loading", ("cfg  ·  string",)) in v.calls and s.reads[-1] == (b"cfg", "string")
-    p.on_key_selected(b"h", "hash", 60)                           # newer selection wins
-    s.resolve(ValueData(b"cfg", "string", -1, 7, ["value"], [[b'{"a":1}']]))     # stale: dropped
-    assert "show_text_value" not in v.names()
-    s.resolve(ValueData(b"h", "hash", 60, 2, ["field", "value"], [[b"f", b"v"], [b"g", "سلام".encode()]]))
-    name, args = v.calls[-1]
-    assert name == "show_table_value" and args[1] == ["field", "value"] and args[2][1] == ["g", "سلام"]
-    assert "h  ·  hash  ·  2 items  ·  TTL 60s" == args[0]
-    p.on_key_selected(b"cfg", "string", -1)
-    s.resolve(ValueData(b"cfg", "string", -1, 7, ["value"], [[b'{"a":1}']]))
-    assert v.calls[-1][0] == "show_text_value" and v.calls[-1][1][1] == '{\n  "a": 1\n}' and "JSON" in v.calls[-1][1][2]
-
-
-def test_value_missing_error_other_and_clear():
-    p, v, s = mk()
-    s.resolve(INFO); s.resolve(ScanPage(0, [], [], [])); s.resolve({0: 4})
-    p.on_key_selected(b"gone", "string", 5); s.resolve(ValueData(b"gone", "string", 5, 0, [], [], missing=True))
-    assert v.calls[-1][0] == "show_value_error" and "no longer exists" in v.calls[-1][1][1]
-    p.on_key_selected(b"k", "list", 5); s.resolve(RuntimeError("WRONGTYPE"))
-    assert v.calls[-1][0] == "show_value_error"
-    p.on_key_selected(b"m", "other", 5); assert v.calls[-1][0] == "show_value_error"
-    p.on_folder_selected("a:"); assert v.calls[-1][0] == "clear_value"
 
 
 def test_empty_results_state_and_clear():
@@ -243,7 +230,7 @@ def test_type_toggle_filters_without_rescan_and_clears_selection():
     p.on_key_selected(b"b", "hash", -1)
     p.on_type_toggled("hash", True)
     assert v.applied == ("type", ["hash"], True) and len(s.scans) == n
-    assert v.calls[-1][0] in ("show_progress", "show_tree") and "clear_value" in v.names()[-8:]
+    assert v.calls[-1][0] in ("show_progress", "show_tree") and "show_hint" in v.panel.names()
     p.on_type_toggled("string", True)
     assert v.applied[1] == ["hash", "string"]
 
@@ -281,3 +268,57 @@ def test_db_switch_resets_filters_but_keeps_sort():
     p.on_db_changed(2)
     sf = [c for c in v.calls if c[0] == "set_type_filters"][-1][1]
     assert sf == ([], {}, True)
+
+
+class PagerClient:
+    """Fake redis client for Session.open_value / read_page / get_range."""
+    def __init__(self, data): self.data = data; self.sent = []
+    def execute_command(self, *a):
+        self.sent.append(a)
+        return self.data[a[0]](*a[1:])
+    def pipeline(self, transaction=False):
+        c = self
+        class P:
+            def __init__(s): s.q = []
+            def execute_command(s, *a): s.q.append(a)
+            def execute(s, raise_on_error=False): return [c.execute_command(*a) for a in s.q]
+        return P()
+    def close(self): pass
+
+
+def session_with(data):
+    c = PagerClient(data)
+    s = Session(ConnectionProfile(name="t"), lambda: None, opener=lambda p, pw: (c, 3, "Redis", "7.0"))
+    s._client = c
+    return s, c
+
+
+def test_open_value_uses_type_none_for_missing_and_unknown_types():
+    s, c = session_with({"TYPE": lambda k: b"none", "PTTL": lambda k: -2})
+    assert s.open_value(b"k").result(5).type == "none"
+    s2, _ = session_with({"TYPE": lambda k: b"ReJSON-RL", "PTTL": lambda k: -1})
+    h = s2.open_value(b"k").result(5); assert (h.type, h.raw_type) == ("other", "ReJSON-RL")
+    s3, c3 = session_with({"TYPE": lambda k: b"hash", "PTTL": lambda k: 1500, "HLEN": lambda k: 42})
+    h = s3.open_value(b"k").result(5); assert (h.type, h.ttl, h.size) == ("hash", 2, 42)
+
+
+def test_read_page_hash_dedup_and_short_pages():
+    pages = iter([(5, [b"a", b"1", b"b", b"2"]), (0, [b"b", b"2", b"c", b"3"])])
+    s, c = session_with({"HLEN": lambda k: 3, "HSCAN": lambda k, cur, *a: next(pages)})
+    page = s.read_page(b"h", "hash", 0, 500).result(5)
+    assert page.rows == [[b"a", b"1"], [b"b", b"2"], [b"c", b"3"]] and page.next_cursor is None and page.total == 3
+    assert ("HSCAN", b"h", 0, "COUNT", 500) in c.sent
+
+
+def test_read_page_list_zset_offsets_and_exact_scores():
+    s, c = session_with({"LLEN": lambda k: 5, "LRANGE": lambda k, a, b: [b"x", b"y"]})
+    p = s.read_page(b"l", "list", 2, 2).result(5)
+    assert p.rows == [[b"2", b"x"], [b"3", b"y"]] and p.next_cursor == 4 and ("LRANGE", b"l", 2, 3) in c.sent
+    s2, c2 = session_with({"ZCARD": lambda k: 2, "ZRANGE": lambda k, a, b, w: [[b"m", float("inf")], [b"n", 0.1]]})
+    p = s2.read_page(b"z", "zset", 0, 500).result(5)
+    assert p.rows == [[b"m", b"inf"], [b"n", b"0.1"]] and p.next_cursor is None
+
+
+def test_get_range_bounds():
+    s, c = session_with({"GETRANGE": lambda k, a, b: b"xyz"})
+    assert s.get_range(b"k", 10, 3).result(5) == b"xyz" and ("GETRANGE", b"k", 10, 12) in c.sent

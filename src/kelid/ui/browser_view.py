@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFontDatabase, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-                               QPlainTextEdit, QPushButton, QSplitter, QStackedWidget, QTableWidget,
-                               QTableWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSplitter,
+                               QStackedWidget, QVBoxLayout, QWidget)
 
 from kelid.ui.keytree.tree import TYPES
 from kelid.ui.keytree.widget import KeyTreeWidget
+from kelid.ui.value_panel_view import ValuePanelView
 
 
 class BrowserView(QWidget):
@@ -85,31 +85,8 @@ class BrowserView(QWidget):
         empty_page.setLayout(empty_box)
         self.stack.addWidget(empty_page)
 
-        # value viewer (bottom half)
-        self.value_title = QLabel(objectName="muted")
-        self.value_title.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.value_note = QLabel(objectName="muted")
-        self.value_text = QPlainTextEdit(readOnly=True)
-        self.value_text.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
-        self.value_text.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
-        self.value_table = QTableWidget()
-        self.value_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.value_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.value_table.verticalHeader().setVisible(False)
-        self.value_table.horizontalHeader().setStretchLastSection(True)
-        self.value_hint = QLabel("No key selected\nClick a key in the tree to read its value", alignment=Qt.AlignmentFlag.AlignCenter, objectName="muted")
-        self.value_stack = QStackedWidget()
-        for w in (self.value_hint, self.value_text, self.value_table):
-            self.value_stack.addWidget(w)
-        value_box = QWidget()
-        vcol = QVBoxLayout(value_box)
-        vcol.setContentsMargins(12, 6, 0, 0)
-        vhead = QHBoxLayout()
-        vhead.addWidget(self.value_title, 1)
-        vhead.addWidget(self.value_note)
-        vcol.addLayout(vhead)
-        vcol.addWidget(self.value_stack, 1)
-        self.value_title.setWordWrap(True)
+        self.value_panel = ValuePanelView()
+        value_box = self.value_panel
 
         body = QWidget()
         col = QVBoxLayout(body)
@@ -259,45 +236,3 @@ class BrowserView(QWidget):
 
     def show_selected(self, text: str) -> None:
         self.selected_label.setText(text)
-
-    # ---- value viewer ----------------------------------------------------
-    def clear_value(self) -> None:
-        self.value_title.clear()
-        self.value_note.clear()
-        self.value_stack.setCurrentWidget(self.value_hint)
-        self.value_hint.setText("No key selected\nClick a key in the tree to read its value")
-
-    def show_value_loading(self, title: str) -> None:
-        self.value_title.setText(title)
-        self.value_note.clear()
-        self.value_hint.setText("Loading…")
-        self.value_stack.setCurrentWidget(self.value_hint)
-
-    def show_text_value(self, title: str, text: str, note: str) -> None:
-        self.value_title.setText(title)
-        self.value_note.setText(note)
-        self.value_text.setPlainText(text)
-        self.value_stack.setCurrentWidget(self.value_text)
-
-    def show_table_value(self, title: str, columns: list[str], rows: list[list[str]], note: str) -> None:
-        self.value_title.setText(title)
-        self.value_note.setText(note)
-        t = self.value_table
-        t.setUpdatesEnabled(False)
-        t.clear()
-        t.setColumnCount(len(columns))
-        t.setHorizontalHeaderLabels(columns)
-        t.setRowCount(len(rows))
-        for r, row in enumerate(rows):
-            for c, cell in enumerate(row):
-                t.setItem(r, c, QTableWidgetItem(cell))
-        t.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
-        t.resizeColumnToContents(0)
-        t.setUpdatesEnabled(True)
-        self.value_stack.setCurrentWidget(t)
-
-    def show_value_error(self, title: str, text: str) -> None:
-        self.value_title.setText(title)
-        self.value_note.clear()
-        self.value_hint.setText(text)
-        self.value_stack.setCurrentWidget(self.value_hint)

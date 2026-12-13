@@ -19,6 +19,7 @@ from kelid.ui.qt_async import QtAsync, QtWatch
 from kelid.ui.server_dialog_presenter import ServerDialogPresenter
 from kelid.ui.server_dialog_view import ServerDialogView
 from kelid.ui.theme import QSS
+from kelid.ui.value_panel_presenter import ValuePanelPresenter
 
 
 def main() -> int:
@@ -40,7 +41,9 @@ def main() -> int:
         pw = (lambda: secrets.get(profile.id)) if profile.has_password else (lambda: None)
         session = Session(profile, pw)
         view = BrowserView()
-        bp = BrowserPresenter(view, session, watch, profile, events)
+        vp = ValuePanelPresenter(view.value_panel, session, watch)
+        view.value_panel.set_presenter(vp)
+        bp = BrowserPresenter(view, session, watch, profile, events, vp)
         view.set_presenter(bp)
         window.add_panel(profile.id, view)
         bp.on_opened()

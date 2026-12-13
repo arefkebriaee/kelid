@@ -12,6 +12,7 @@ from typing import Callable
 
 from kelid.domain.profile import ConnectionProfile
 from kelid.services import command_gate
+from kelid.domain.paging import PAGE_ROWS, Deduper, Page, format_score
 from kelid.services.client_factory import open_client
 
 TYPE_CODES = ("string", "hash", "list", "set", "zset", "stream")
@@ -35,8 +36,23 @@ class ScanPage:
     ttls: list[int]   # seconds, -1 = no TTL, -2 = gone
 
 
-MAX_STRING_BYTES = 1 << 20   # one MiB of a string value is fetched
-MAX_ITEMS = 500              # items of a collection that are fetched
+MAX_STRING_BYTES = 1 << 20   # stream values only (the string viewer chunks: see CHUNK)
+MAX_ITEMS = PAGE_ROWS        # stream values only
+CHUNK = 4 << 20              # one GETRANGE of a string
+MAX_STRING_VIEW = 16 << 20   # a string is never loaded beyond this (FR-VAL-012)
+MAX_SCAN_TRIPS = 20          # round trips per page request: a SCAN page may come back short or empty
+SIZE_COMMANDS = {"string": "STRLEN", "hash": "HLEN", "list": "LLEN", "set": "SCARD", "zset": "ZCARD",
+                 "stream": "XLEN"}
+
+
+@dataclass
+class ValueHead:
+    """What the server says about a key right now (the scan listing may be stale)."""
+    key: bytes
+    type: str                     # a TYPE_CODES name, "other" for unknown types, "none" when missing
+    ttl: int                      # seconds, -1 none, -2 gone
+    size: int                     # bytes for a string, items otherwise
+    raw_type: str = ""
 
 
 @dataclass
@@ -56,10 +72,6 @@ def _pairs(flat: list) -> list[list]:
     if flat and isinstance(flat[0], (list, tuple)):
         return [list(x) for x in flat]
     return [[flat[i], flat[i + 1]] for i in range(0, len(flat) - 1, 2)]
-
-
-def _score(v) -> bytes:
-    return (repr(v) if isinstance(v, float) else _text(v)).encode()
 
 
 def _text(v) -> str:
@@ -93,6 +105,16 @@ class Session:
 
     def read_value(self, key: bytes, typ: str, ttl: int) -> Future:
         return self._submit(self._read_value, key, typ, ttl)
+
+    def open_value(self, key: bytes) -> Future:
+        return self._submit(self._open_value, key)
+
+    def get_range(self, key: bytes, start: int, length: int) -> Future:
+        return self._submit(lambda: bytes(self._exec("GETRANGE", key, start, start + length - 1) or b""))
+
+    def read_page(self, key: bytes, typ: str, cursor: int, count: int = PAGE_ROWS,
+                  seen: Deduper | None = None) -> Future:
+        return self._submit(self._read_page, key, typ, cursor, count, seen)
 
     def switch_db(self, db: int) -> Future:
         return self._submit(self._switch_db, db)
@@ -168,6 +190,50 @@ class Session:
                 ttls.append(ms if ms < 0 else max(1, (ms + 999) // 1000))
         return ScanPage(next_cursor, keys, types, ttls)
 
+    def _open_value(self, key: bytes) -> ValueHead:
+        pipe = self._client.pipeline(transaction=False)
+        for cmd in ("TYPE", "PTTL"):
+            command_gate.check(cmd); pipe.execute_command(cmd, key)
+        t, ms = pipe.execute(raise_on_error=True)
+        raw = _text(t)
+        if raw == "none":
+            return ValueHead(key, "none", -2, 0, raw)
+        typ = raw if raw in TYPE_CODES else "other"
+        size = int(self._exec(SIZE_COMMANDS[typ], key)) if typ in SIZE_COMMANDS else 0
+        ttl = ms if ms < 0 else max(1, (ms + 999) // 1000)
+        return ValueHead(key, typ, ttl, size, raw)
+
+    def _read_page(self, key: bytes, typ: str, cursor: int, count: int, seen: Deduper | None) -> Page:
+        x = self._exec
+        seen = seen if seen is not None else Deduper()
+        if typ in ("hash", "set"):
+            total = int(x("HLEN" if typ == "hash" else "SCARD", key))
+            rows: list[list[bytes]] = []
+            for _ in range(MAX_SCAN_TRIPS):
+                res = x("HSCAN" if typ == "hash" else "SSCAN", key, cursor, "COUNT", count)
+                cursor = int(res[0])
+                body = res[1]
+                if typ == "hash":
+                    got = [list(p) for p in (list(body.items()) if isinstance(body, dict) else _pairs(list(body)))]
+                else:
+                    got = [[m] for m in body]
+                rows += seen.filter(got)
+                if cursor == 0 or len(rows) >= count:
+                    break
+            return Page(rows, cursor or None, total)
+        if typ == "list":
+            total = int(x("LLEN", key))
+            items = x("LRANGE", key, cursor, cursor + count - 1)
+            rows = [[str(cursor + i).encode(), v] for i, v in enumerate(items)]
+        elif typ == "zset":
+            total = int(x("ZCARD", key))
+            pairs = _pairs(list(x("ZRANGE", key, cursor, cursor + count - 1, "WITHSCORES")))
+            rows = [[m, format_score(sc)] for m, sc in pairs]
+        else:
+            raise ValueError(f"{typ} values are not paged")
+        nxt = cursor + len(rows)
+        return Page(rows, nxt if rows and nxt < total else None, total)
+
     def _read_value(self, key: bytes, typ: str, ttl: int) -> ValueData:
         x = self._exec
         n = MAX_ITEMS
@@ -206,7 +272,7 @@ class Session:
             cols = ["member"]
         elif typ == "zset":
             size = int(x("ZCARD", key))
-            rows = [[m, _score(sc)] for m, sc in _pairs(list(x("ZRANGE", key, 0, n - 1, "WITHSCORES")))]
+            rows = [[m, format_score(sc)] for m, sc in _pairs(list(x("ZRANGE", key, 0, n - 1, "WITHSCORES")))]
             cols = ["member", "score"]
         elif typ == "stream":
             size = int(x("XLEN", key))

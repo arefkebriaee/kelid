@@ -1,0 +1,270 @@
+"""Presenter for the value panel (the selected key's value). Never touches widgets.
+
+Reads are fetched in bounded pieces (string chunks, collection pages) and cached as bytes; the view
+mode, encoding and invisible-character toggles are local re-renders of the cache (no I/O).
+Every async result carries the selection generation and is dropped when it is stale.
+"""
+from __future__ import annotations
+
+from typing import Callable, Protocol
+
+from kelid.domain.decoders import REGISTRY, DecodeOptions, escape_bytes, is_binary, reveal_invisible
+from kelid.domain.format import describe_ttl, human_size, show_bytes
+from kelid.domain.paging import PAGE_ROWS, Deduper
+from kelid.services.connection_tester import classify_error
+from kelid.services.session import CHUNK, MAX_STRING_VIEW, Session
+
+Watch = Callable[[object, Callable[[object], None]], None]
+STRING_MODES = ["raw", "text", "hex"]
+COLUMNS = {"hash": ["field", "value"], "list": ["index", "value"], "set": ["member"], "zset": ["member", "score"]}
+HEX_VIEW_BYTES = 1 << 20      # the hex view shows the first MiB (it is windowed by rows)
+
+
+class ValuePanelView(Protocol):
+    def show_hint(self) -> None: ...
+    def show_loading(self, title: str) -> None: ...
+    def show_message(self, title: str, text: str, retry: bool) -> None: ...
+    def show_header(self, name: str, typ: str, meta: str) -> None: ...
+    def set_controls(self, modes: list[str], mode: str, encoding: str, invisible: bool, copyable: bool) -> None: ...
+    def show_text(self, text: str, flags: list[str]) -> None: ...
+    def show_table(self, columns: list[str], rows: list[list[str]], append: bool) -> None: ...
+    def set_footer(self, left: str, badges: list[str], more_label: str) -> None: ...  # "" hides the button
+    def set_banner(self, text: str) -> None: ...
+    def set_clipboard(self, text: str) -> None: ...
+
+
+class ValuePanelPresenter:
+    def __init__(self, view: ValuePanelView, session: Session, watch: Watch):
+        self._view = view
+        self._session = session
+        self._watch = watch
+        self._gen = 0
+        self._closed = False
+        self._reset()
+
+    def _reset(self) -> None:
+        self._key = b""
+        self._typ = ""
+        self._size = 0
+        self._ttl = -1
+        self._data = b""              # string bytes loaded so far
+        self._rows: list[list[bytes]] = []
+        self._cursor: int | None = None
+        self._seen = Deduper()
+        self._total: int | None = None
+        self._mode = "text"
+        self._encoding = "utf-8"
+        self._invisible = False
+        self._loading = False
+        self._retyped = False
+        self._shown = False
+
+    # ---- called by the browser presenter ---------------------------------------
+    def open(self, key: bytes, _retyped: bool = False) -> None:
+        self._gen += 1
+        self._reset()
+        self._key = key
+        self._retyped = _retyped
+        self._view.show_loading(show_bytes(key))
+        gen = self._gen
+        self._watch(self._session.open_value(key), lambda r: self._on_head(r, gen))
+
+    def clear(self) -> None:
+        self._gen += 1
+        self._reset()
+        self._view.show_hint()
+
+    def close(self) -> None:
+        self._closed = True
+        self._gen += 1
+        self._reset()
+
+    # ---- events from the view --------------------------------------------------
+    def on_mode_changed(self, mode: str) -> None:
+        if self._shown and self._typ == "string" and mode in STRING_MODES:
+            self._mode = mode
+            self._render_string()
+
+    def on_encoding_changed(self, encoding: str) -> None:
+        if self._shown and self._typ == "string":
+            self._encoding = encoding
+            if self._mode == "raw":
+                self._mode = "text"
+            self._render_string()
+
+    def on_invisible_toggled(self, on: bool) -> None:
+        if not self._shown:
+            return
+        self._invisible = on
+        if self._typ == "string":
+            self._render_string()
+        else:
+            self._render_table(replace=True)
+
+    def on_load_more(self) -> None:
+        if not self._shown or self._loading:
+            return
+        gen = self._gen
+        if self._typ == "string":
+            if len(self._data) >= min(self._size, MAX_STRING_VIEW):
+                return
+            self._loading = True
+            n = min(CHUNK, self._size - len(self._data), MAX_STRING_VIEW - len(self._data))
+            self._watch(self._session.get_range(self._key, len(self._data), n), lambda r: self._on_chunk(r, gen))
+        elif self._cursor is not None:
+            self._request_page(self._cursor)
+
+    def on_retry(self) -> None:
+        if self._key:
+            self.open(self._key)
+
+    def on_copy(self, fmt: str) -> None:
+        """fmt: raw | hex | escaped | key. Copies what is loaded; no I/O."""
+        if fmt == "key":
+            self._view.set_clipboard(show_bytes(self._key))
+            return
+        if not self._shown:
+            return
+        data = self._data if self._typ == "string" else b"\n".join(b"\t".join(r) for r in self._rows)
+        if fmt == "hex":
+            self._view.set_clipboard(data.hex(" "))
+        elif fmt == "escaped":
+            self._view.set_clipboard(escape_bytes(data))
+        else:
+            try:
+                self._view.set_clipboard(data.decode("utf-8"))
+            except UnicodeDecodeError:                     # the clipboard carries text: fall back to escapes
+                self._view.set_clipboard(escape_bytes(data))
+
+    # ---- results -----------------------------------------------------------------
+    def _name(self) -> str:
+        return show_bytes(self._key)
+
+    def _on_head(self, result: object, gen: int) -> None:
+        if gen != self._gen or self._closed:
+            return
+        if isinstance(result, BaseException):
+            self._error(result)
+            return
+        h = result
+        self._typ, self._size, self._ttl = h.type, h.size, h.ttl      # type: ignore[attr-defined]
+        if h.type == "none":                                          # type: ignore[attr-defined]
+            self._view.show_message("This key no longer exists",
+                                    "It was deleted or expired since the scan. Rescan to refresh the list.", False)
+            return
+        if h.type in ("other", "stream"):                             # type: ignore[attr-defined]
+            name = h.raw_type or h.type                               # type: ignore[attr-defined]
+            self._view.show_message("This key type can't be shown yet", f"Type “{name}” is not supported in this version.", False)
+            return
+        self._loading = True
+        if h.type == "string":                                        # type: ignore[attr-defined]
+            n = min(CHUNK, self._size, MAX_STRING_VIEW)
+            if n == 0:
+                self._loading = False
+                self._open_string()
+                return
+            self._watch(self._session.get_range(self._key, 0, n), lambda r: self._on_chunk(r, gen))
+        else:
+            self._request_page(0)
+
+    def _on_chunk(self, result: object, gen: int) -> None:
+        if gen != self._gen or self._closed:
+            return
+        self._loading = False
+        if isinstance(result, BaseException):
+            self._error(result)
+            return
+        first = not self._shown
+        self._data += bytes(result)                                   # type: ignore[arg-type]
+        if first:
+            self._open_string()
+        else:
+            self._render_string()
+
+    def _open_string(self) -> None:
+        self._shown = True
+        self._mode = "hex" if is_binary(self._data[:65536]) else "text"
+        self._render_string()
+
+    def _request_page(self, cursor: int) -> None:
+        self._loading = True
+        gen = self._gen
+        self._watch(self._session.read_page(self._key, self._typ, cursor, PAGE_ROWS, self._seen),
+                    lambda r: self._on_page(r, gen))
+
+    def _on_page(self, result: object, gen: int) -> None:
+        if gen != self._gen or self._closed:
+            return
+        self._loading = False
+        if isinstance(result, BaseException):
+            if "WRONGTYPE" in str(result) and not self._retyped:      # the type changed since the scan
+                self.open(self._key, _retyped=True)
+                return
+            self._error(result)
+            return
+        first = not self._shown
+        self._shown = True
+        page = result
+        self._rows += page.rows                                       # type: ignore[attr-defined]
+        self._cursor, self._total = page.next_cursor, page.total      # type: ignore[attr-defined]
+        self._render_table(replace=first, new=len(page.rows))         # type: ignore[attr-defined]
+
+    def _error(self, exc: BaseException) -> None:
+        label, message = classify_error(exc)
+        text = str(exc)
+        if "NOPERM" in text:
+            self._view.show_message("Not allowed", text, False)
+        else:
+            self._view.show_message("Could not read the value", f"{label}: {message}", True)
+
+    # ---- rendering (local; no I/O) -------------------------------------------------
+    def _header(self) -> None:
+        size = human_size(self._size) if self._typ == "string" else f"{self._size:,} items"
+        self._view.show_header(self._name(), self._typ, f"{describe_ttl(self._ttl)}  ·  {size}")
+
+    def _render_string(self) -> None:
+        self._header()
+        data = self._data
+        if self._mode == "hex":
+            from kelid.domain.decoders import HexDecoder
+            res = HexDecoder().decode(data[:HEX_VIEW_BYTES], DecodeOptions(hex_rows=HEX_VIEW_BYTES // 16))
+        else:
+            res = REGISTRY[self._mode].decode(
+                data, DecodeOptions(encoding=self._encoding, show_invisible=self._invisible))
+        self._view.set_controls(STRING_MODES, self._mode, self._encoding, self._invisible, True)
+        self._view.show_text(res.text, sorted(res.flags))
+        badges = []
+        if is_binary(data[:65536]):
+            badges.append("Binary")
+        if not res.ok and self._mode != "hex":
+            badges.append("Invalid bytes shown as \\xNN")
+        if "bidi-controls" in res.flags:
+            badges.append("Bidi control characters")
+        loaded, cap = len(data), min(self._size, MAX_STRING_VIEW)
+        partial = self._size > loaded
+        self._view.set_banner(
+            f"Showing the first {human_size(loaded)} of {human_size(self._size)}. Copy works on the loaded part only."
+            if partial else "")
+        left = res.note or (f"{loaded:,} bytes" if not partial else f"{loaded:,} of {self._size:,} bytes")
+        more = ""
+        if loaded < cap:
+            more = f"Load next {human_size(min(CHUNK, cap - loaded))}"
+        elif partial:
+            left += f"  ·  limit {human_size(MAX_STRING_VIEW)}"
+        self._view.set_footer(left, badges, more)
+
+    def _render_table(self, replace: bool, new: int | None = None) -> None:
+        self._header()
+        self._view.set_controls(["table"], "table", self._encoding, self._invisible, True)
+        rows = self._rows if replace else self._rows[-(new or 0):]
+        self._view.show_table(COLUMNS[self._typ], [[self._cell(c) for c in r] for r in rows], not replace)
+        total = self._total if self._total is not None else len(self._rows)
+        self._view.set_banner("")
+        left = f"Showing {len(self._rows):,} of {total:,}" if self._rows or total else "0 items"
+        more = f"Load {PAGE_ROWS} more" if self._cursor is not None else ""
+        badges = ["Order not guaranteed"] if self._typ in ("hash", "set") and self._cursor is not None else []
+        self._view.set_footer(left, badges, more)
+
+    def _cell(self, b: bytes) -> str:
+        t = escape_bytes(b)
+        return reveal_invisible(t) if self._invisible else t

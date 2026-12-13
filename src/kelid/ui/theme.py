@@ -68,4 +68,29 @@ QPushButton#typeChip[typ="stream"]:checked { color:#FF9E64; border-color:#FF9E64
 QPushButton#typeChip[typ="other"]:checked  { color:#9AA1B2; border-color:#9AA1B2; background: rgba(154,161,178,0.16); }
 QPushButton#typeChip:checked:focus { border: 2px solid #A5ABFF; }
 QPushButton#typeChip:disabled { color:#6B7384; border-color:#232837; }
+
+QLabel#valueName { font-weight: 600; color: #E8EAF0; }
+QLabel#valueType { border: 1px solid #4A5268; border-radius: 8px; padding: 1px 8px; font-size: 11px; font-weight: 600; color: #B4BAC8; }
+QLabel#valueType[typ="string"] { color:#7AA7FF; border-color:#7AA7FF; }
+QLabel#valueType[typ="hash"]   { color:#B79CFF; border-color:#B79CFF; }
+QLabel#valueType[typ="list"]   { color:#4FD1C5; border-color:#4FD1C5; }
+QLabel#valueType[typ="set"]    { color:#E6C34D; border-color:#E6C34D; }
+QLabel#valueType[typ="zset"]   { color:#F58BBE; border-color:#F58BBE; }
+QLabel#valueMsgTitle { font-size: 15px; font-weight: 600; color: #E8EAF0; }
+QLabel#valueBanner { color: #F5B544; border: 1px solid #F5B544; border-radius: 4px; padding: 3px 8px; }
+QLabel#valueBadges { color: #F5B544; font-size: 11px; font-weight: 600; }
+QPushButton#segBtn { background: #1E232F; border: 1px solid #333A4A; color: #B4BAC8; padding: 3px 12px; min-height: 22px; border-radius: 0; }
+QPushButton#segBtn[pos="first"] { border-top-left-radius: 4px; border-bottom-left-radius: 4px; }
+QPushButton#segBtn[pos="last"] { border-top-right-radius: 4px; border-bottom-right-radius: 4px; }
+QPushButton#segBtn[pos="alone"] { border-radius: 4px; }
+QPushButton#segBtn:hover { background: #272D3B; color: #E8EAF0; }
+QPushButton#segBtn:checked { background: #2A2F5C; color: #E8EAF0; border-color: #8B93FF; font-weight: 600; }
+QPushButton#segBtn:focus { border: 2px solid #A5ABFF; padding: 2px 11px; }
+QPushButton#segBtn:disabled { color: #6B7384; border-color: #232837; }
+QToolButton#copyBtn { background: #1E232F; border: 1px solid #333A4A; color: #E8EAF0; padding: 3px 12px; min-height: 22px; border-radius: 4px; }
+QToolButton#copyBtn:hover { background: #272D3B; }
+QToolButton#copyBtn:focus { border: 2px solid #A5ABFF; }
+QToolButton#copyBtn:disabled { color: #6B7384; }
+QPlainTextEdit#valueEdit { border: none; padding: 8px; selection-background-color: #2A2F5C; selection-color: #E8EAF0; }
+QTableWidget#pagedTable::item:hover { background: #1B2030; }
 """

@@ -1,0 +1,248 @@
+"""Qt view of the value panel: header, mode toolbar, body (text / hex / table / message) and footer.
+
+Only gets and sets widgets and forwards events to the presenter. Values are untrusted, so they are
+only ever set as plain text (never HTML or Markdown).
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QAction, QFont, QFontDatabase
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QHBoxLayout, QHeaderView, QLabel,
+                               QMenu, QPlainTextEdit, QPushButton, QStackedWidget, QTableWidget,
+                               QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
+
+from kelid.domain.decoders import ENCODINGS
+
+MODE_LABELS = {"raw": "Raw", "text": "Text", "hex": "Hex"}
+MONO = ["JetBrains Mono", "DejaVu Sans Mono", "Menlo", "Consolas"]
+
+
+def _mono() -> QFont:
+    f = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+    f.setFamilies(MONO + [f.family()])
+    f.setStyleHint(QFont.StyleHint.Monospace)
+    f.setPointSizeF(10.0)
+    return f
+
+
+class ValuePanelView(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.presenter = None
+        self.setObjectName("valuebox")
+
+        # header
+        self.name_label = QLabel()
+        self.name_label.setObjectName("valueName")
+        self.name_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.type_label = QLabel()
+        self.type_label.setObjectName("valueType")
+        self.meta_label = QLabel(objectName="muted")
+        head = QHBoxLayout()
+        head.addWidget(self.type_label)
+        head.addWidget(self.name_label, 1)
+
+        # toolbar
+        self.mode_buttons: dict[str, QPushButton] = {}
+        bar = QHBoxLayout()
+        bar.setSpacing(0)
+        for i, m in enumerate(("raw", "text", "hex")):
+            b = QPushButton(MODE_LABELS[m])
+            b.setObjectName("segBtn")
+            b.setCheckable(True)
+            b.setProperty("pos", "first" if i == 0 else "last" if i == 2 else "mid")
+            b.setAccessibleName(f"{MODE_LABELS[m]} view")
+            b.setShortcut(f"Alt+{i + 1}")
+            b.clicked.connect(lambda _=False, mode=m: self.presenter.on_mode_changed(mode))
+            self.mode_buttons[m] = b
+            bar.addWidget(b)
+        self.encoding = QComboBox()
+        self.encoding.setObjectName("encodingCombo")
+        self.encoding.setAccessibleName("Text encoding")
+        self.encoding.addItems(ENCODINGS)
+        self.encoding.activated.connect(lambda _i: self.presenter.on_encoding_changed(self.encoding.currentText()))
+        self.invis = QPushButton("¶ Invisibles")
+        self.invis.setObjectName("segBtn")
+        self.invis.setProperty("pos", "alone")
+        self.invis.setCheckable(True)
+        self.invis.setAccessibleName("Show invisible characters")
+        self.invis.setShortcut("Ctrl+Shift+I")
+        self.invis.toggled.connect(lambda on: self.presenter.on_invisible_toggled(on))
+        self.copy_btn = QToolButton()
+        self.copy_btn.setObjectName("copyBtn")
+        self.copy_btn.setText("Copy")
+        self.copy_btn.setAccessibleName("Copy value")
+        self.copy_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(self.copy_btn)
+        for label, fmt in (("Copy value (as text)", "raw"), ("Copy as hex", "hex"),
+                           ("Copy as escaped string", "escaped"), ("Copy key name", "key")):
+            act = QAction(label, self)
+            act.triggered.connect(lambda _=False, f=fmt: self.presenter.on_copy(f))
+            menu.addAction(act)
+        self.copy_btn.setMenu(menu)
+        self.toolbar = QWidget(objectName="valueToolbar")
+        tl = QHBoxLayout(self.toolbar)
+        tl.setContentsMargins(0, 0, 0, 0)
+        tl.setSpacing(8)
+        seg = QWidget()
+        seg.setLayout(bar)
+        self.seg = seg
+        tl.addWidget(seg)
+        tl.addWidget(self.encoding)
+        tl.addStretch(1)
+        tl.addWidget(self.invis)
+        tl.addWidget(self.copy_btn)
+
+        self.banner = QLabel(wordWrap=True, objectName="valueBanner")
+        self.banner.hide()
+
+        # body
+        self.text = QPlainTextEdit(readOnly=True)
+        self.text.setObjectName("valueEdit")
+        self.text.setFont(_mono())
+        self.text.setAccessibleName("Value")
+        self.table = QTableWidget()
+        self.table.setObjectName("pagedTable")
+        self.table.setAccessibleName("Value items")
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(26)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.setFont(_mono())
+        self.msg_title = QLabel(alignment=Qt.AlignmentFlag.AlignCenter, objectName="valueMsgTitle")
+        self.msg_text = QLabel(alignment=Qt.AlignmentFlag.AlignCenter, wordWrap=True, objectName="muted")
+        self.msg_text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.retry_btn = QPushButton("Retry")
+        self.retry_btn.clicked.connect(lambda: self.presenter.on_retry())
+        mbox = QVBoxLayout()
+        mbox.addStretch(1)
+        mbox.addWidget(self.msg_title)
+        mbox.addWidget(self.msg_text)
+        mbox.addWidget(self.retry_btn, alignment=Qt.AlignmentFlag.AlignCenter)
+        mbox.addStretch(1)
+        self.msg = QWidget()
+        self.msg.setLayout(mbox)
+        self.stack = QStackedWidget()
+        for w in (self.msg, self.text, self.table):
+            self.stack.addWidget(w)
+
+        # footer
+        self.left = QLabel(objectName="muted")
+        self.badges = QLabel(objectName="valueBadges")
+        self.more = QPushButton()
+        self.more.setAccessibleName("Load more")
+        self.more.clicked.connect(lambda: self.presenter.on_load_more())
+        foot = QHBoxLayout()
+        foot.addWidget(self.left)
+        foot.addWidget(self.badges, 1)
+        foot.addWidget(self.more)
+        self.footer = QWidget()
+        self.footer.setLayout(foot)
+        foot.setContentsMargins(0, 0, 0, 0)
+
+        col = QVBoxLayout(self)
+        col.setContentsMargins(12, 6, 0, 0)
+        col.setSpacing(6)
+        col.addLayout(head)
+        col.addWidget(self.meta_label)
+        col.addWidget(self.toolbar)
+        col.addWidget(self.banner)
+        col.addWidget(self.stack, 1)
+        col.addWidget(self.footer)
+        self.show_hint()
+
+    def set_presenter(self, presenter) -> None:
+        self.presenter = presenter
+
+    # ---- view API used by the presenter -----------------------------------------
+    def _chrome(self, visible: bool) -> None:
+        for w in (self.toolbar, self.footer, self.meta_label, self.name_label, self.type_label):
+            w.setVisible(visible)
+        self.banner.setVisible(visible and bool(self.banner.text()))
+
+    def show_hint(self) -> None:
+        self._chrome(False)
+        self.msg_title.setText("No key selected")
+        self.msg_text.setText("Pick a key in the tree to read its value.")
+        self.retry_btn.hide()
+        self.stack.setCurrentWidget(self.msg)
+
+    def show_loading(self, title: str) -> None:
+        self._chrome(False)
+        self.msg_title.setText("Reading value…")
+        self.msg_text.setText(title)
+        self.retry_btn.hide()
+        self.stack.setCurrentWidget(self.msg)
+
+    def show_message(self, title: str, text: str, retry: bool) -> None:
+        self._chrome(False)
+        self.msg_title.setText(title)
+        self.msg_text.setText(text)
+        self.retry_btn.setVisible(retry)
+        self.stack.setCurrentWidget(self.msg)
+
+    def show_header(self, name: str, typ: str, meta: str) -> None:
+        self._chrome(True)
+        self.name_label.setText(name)
+        self.name_label.setToolTip(name)
+        self.type_label.setText(typ)
+        self.type_label.setProperty("typ", typ)
+        self.type_label.style().unpolish(self.type_label)
+        self.type_label.style().polish(self.type_label)
+        self.meta_label.setText(meta)
+
+    def set_controls(self, modes: list[str], mode: str, encoding: str, invisible: bool, copyable: bool) -> None:
+        self.seg.setVisible("raw" in modes)
+        self.encoding.setVisible("raw" in modes)
+        for m, b in self.mode_buttons.items():
+            b.setChecked(m == mode)
+        self.encoding.setEnabled(mode == "text")
+        self.encoding.setCurrentText(encoding)
+        self.invis.setEnabled(mode != "hex")
+        self.invis.blockSignals(True)
+        self.invis.setChecked(invisible)
+        self.invis.blockSignals(False)
+        self.copy_btn.setEnabled(copyable)
+
+    def show_text(self, text: str, flags: list[str]) -> None:
+        self.text.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap if self.mode_buttons["hex"].isChecked()
+                                  else QPlainTextEdit.LineWrapMode.WidgetWidth)
+        self.text.setPlainText(text)          # plain text only: stored values are untrusted
+        self.stack.setCurrentWidget(self.text)
+
+    def show_table(self, columns: list[str], rows: list[list[str]], append: bool) -> None:
+        t = self.table
+        t.setUpdatesEnabled(False)
+        if not append:
+            t.clear()
+            t.setColumnCount(len(columns))
+            t.setHorizontalHeaderLabels(columns)
+            t.setRowCount(0)
+        start = t.rowCount()
+        t.setRowCount(start + len(rows))
+        for r, row in enumerate(rows):
+            for c, cell in enumerate(row):
+                item = QTableWidgetItem(cell)
+                item.setToolTip(cell[:2000])
+                if columns[c] in ("score", "index"):
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                t.setItem(start + r, c, item)
+        if not append:
+            t.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+            t.resizeColumnToContents(0)
+        t.setUpdatesEnabled(True)
+        self.stack.setCurrentWidget(t)
+
+    def set_footer(self, left: str, badges: list[str], more_label: str) -> None:
+        self.left.setText(left)
+        self.badges.setText("   ".join(f"[{b}]" for b in badges))
+        self.more.setText(more_label)
+        self.more.setVisible(bool(more_label))
+
+    def set_banner(self, text: str) -> None:
+        self.banner.setText(text)
+        self.banner.setVisible(bool(text))
+
+    def set_clipboard(self, text: str) -> None:
+        QApplication.clipboard().setText(text)
