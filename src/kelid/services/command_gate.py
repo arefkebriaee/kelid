@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 ALLOWED = frozenset({
-    "PING", "INFO", "DBSIZE", "SCAN", "TYPE", "TTL", "PTTL", "EXISTS", "SELECT", "HELLO",
+    "PING", "INFO", "DBSIZE", "SCAN", "TYPE", "TTL", "PTTL", "EXISTS",
     # value reads (bounded by the caller: GETRANGE / COUNT / ranges)
     "STRLEN", "GETRANGE", "HLEN", "HSCAN", "LLEN", "LRANGE", "SCARD", "SSCAN", "ZCARD", "ZRANGE",
     "XLEN", "XRANGE",

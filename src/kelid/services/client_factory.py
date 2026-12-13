@@ -26,8 +26,10 @@ def kw_pool(kw: dict) -> dict:
     return out
 
 
-def make_client(p: ConnectionProfile, password: str | None, protocol: int | None):
+def make_client(p: ConnectionProfile, password: str | None, protocol: int | None, observer=None):
     import redis
+
+    from kelid.services.observed_connection import observe
 
     kw: dict = dict(
         host=p.host, port=p.port, db=p.db,
@@ -35,6 +37,7 @@ def make_client(p: ConnectionProfile, password: str | None, protocol: int | None
         socket_connect_timeout=p.connect_timeout, socket_timeout=p.command_timeout,
         # no hidden retries: failures surface at once with their classified message
         retry=redis.retry.Retry(redis.backoff.NoBackoff(), 0),
+        driver_info=None,      # no CLIENT SETINFO: every command Kelid sends is a read
     )
     if protocol is not None:
         kw["protocol"] = protocol
@@ -49,13 +52,16 @@ def make_client(p: ConnectionProfile, password: str | None, protocol: int | None
             kw["ssl_certfile"] = p.tls_cert_file
         if p.tls_key_file:
             kw["ssl_keyfile"] = p.tls_key_file
-        if p.tls_server_name:
-            return redis.Redis(connection_pool=redis.ConnectionPool(
-                connection_class=_sni_connection(p.tls_server_name), **kw_pool(kw)))
+    base = (_sni_connection(p.tls_server_name) if p.tls and p.tls_server_name
+            else redis.SSLConnection if p.tls else redis.Connection)
+    if observer is not None or (p.tls and p.tls_server_name):
+        if observer is not None:
+            base = observe(base, observer)
+        return redis.Redis(connection_pool=redis.ConnectionPool(connection_class=base, **kw_pool(kw)))
     return redis.Redis(**kw)
 
 
-def open_client(p: ConnectionProfile, password: str | None):
+def open_client(p: ConnectionProfile, password: str | None, observer=None):
     """Connect, negotiate RESP (auto: 3 then 2) and read the server identity. Read-only: PING + INFO server.
 
     Returns (client, protocol, product, version). Raises the underlying exception on failure.
@@ -67,7 +73,7 @@ def open_client(p: ConnectionProfile, password: str | None):
     for proto in order:
         client = None
         try:
-            client = make_client(p, password, proto)
+            client = make_client(p, password, proto, observer)
             client.ping()
             info = client.info("server")
             if "valkey_version" in info:

@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from kelid.ui.keytree.tree import TYPES
+from kelid.ui.command_log_view import CommandLogView
 from kelid.ui.keytree.widget import KeyTreeWidget
 from kelid.ui.value_panel_view import ValuePanelView
 
@@ -107,6 +108,7 @@ class BrowserView(QWidget):
         value_box.setMinimumWidth(320)
         value_box.setObjectName("valuebox")
         col.addWidget(self.split, 1)
+        self.log_view = CommandLogView()
         self.info_label = QLabel()
         self.progress_label = QLabel()
         self.selected_label = QLabel()
@@ -119,13 +121,30 @@ class BrowserView(QWidget):
         foot.addWidget(self.info_label)
         foot.addWidget(self.progress_label)
         foot.addStretch(1)
+        self.log_btn = QPushButton("Command log")
+        self.log_btn.setObjectName("segBtn")
+        self.log_btn.setProperty("pos", "alone")
+        self.log_btn.setAccessibleName("Command log")
+        self.log_btn.setToolTip("Show the commands Kelid sent to this server (Ctrl+Shift+L)")
+        self.log_view.toggle_button = self.log_btn
+        self.log_btn.clicked.connect(lambda: self.log_view.presenter.on_toggle())
+        QShortcut(QKeySequence("Ctrl+Shift+L"), self, activated=lambda: self.log_view.presenter.on_toggle())
+        foot.addWidget(self.log_btn)
         foot.addWidget(self.selected_label)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
         outer.addWidget(self.stripe)
-        outer.addWidget(body, 1)
+        self.vsplit = QSplitter(Qt.Orientation.Vertical)
+        self.vsplit.addWidget(body)
+        self.vsplit.addWidget(self.log_view)
+        self.vsplit.setChildrenCollapsible(False)
+        self.vsplit.setHandleWidth(1)
+        self.vsplit.setStretchFactor(0, 3)
+        self.vsplit.setStretchFactor(1, 1)
+        self.vsplit.setSizes([440, 220])
+        outer.addWidget(self.vsplit, 1)
         statusbar = QWidget(objectName="statusbar")
         statusbar.setLayout(foot)
         outer.addWidget(statusbar)

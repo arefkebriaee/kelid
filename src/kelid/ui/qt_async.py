@@ -61,3 +61,24 @@ class QtWatch:
             bridge.done.emit(exc if exc is not None else f.result())
 
         future.add_done_callback(relay)  # runs on the session thread; the signal is queued to the UI
+
+
+class QtScheduler:
+    """Run a callable on the UI thread after a delay. post_delayed may be called from any thread."""
+
+    class _Relay(QObject):
+        call = Signal(int, object)
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.call.connect(self._run)       # created in the UI thread: delivery is queued to it
+
+        def _run(self, ms: int, fn) -> None:
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(ms, fn)
+
+    def __init__(self) -> None:
+        self._relay = QtScheduler._Relay()
+
+    def post_delayed(self, ms: int, fn: Callable[[], None]) -> None:
+        self._relay.call.emit(ms, fn)

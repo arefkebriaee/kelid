@@ -7,6 +7,7 @@ from kelid.domain.profile import ConnectionProfile
 from kelid.services.connection_tester import classify_error
 from kelid.domain.format import describe_ttl, show_bytes
 from kelid.services.session import ScanPage, Session, SessionInfo
+from kelid.ui.command_log_presenter import CommandLogPresenter
 from kelid.ui.value_panel_presenter import ValuePanelPresenter
 
 PAGE_COUNT = 1000
@@ -51,8 +52,10 @@ Watch = Callable[[object, Callable[[object], None]], None]
 
 class BrowserPresenter:
     def __init__(self, view: BrowserView, session: Session, watch: Watch, profile: ConnectionProfile,
-                 events: BrowserEvents | None = None, value: ValuePanelPresenter | None = None):
+                 events: BrowserEvents | None = None, value: ValuePanelPresenter | None = None,
+                 log: CommandLogPresenter | None = None):
         self._view = view
+        self._log = log
         self._value = value or ValuePanelPresenter(view.value_panel, session, watch)  # type: ignore[attr-defined]
         self._events: BrowserEvents = events or _NoEvents()
         self._session = session
@@ -73,6 +76,8 @@ class BrowserPresenter:
     def on_opened(self) -> None:
         p = self._profile
         self._view.set_identity(p.name, p.env, p.effective_color(), f"{p.host}:{p.port}", p.tls and p.tls_skip_verify)
+        if self._log:
+            self._log.on_opened()
         self._connect()
 
     def on_retry_clicked(self) -> None:
@@ -144,6 +149,8 @@ class BrowserPresenter:
         self._closed = True
         self._gen += 1
         self._value.close()
+        if self._log:
+            self._log.close()
         self._session.close()
 
     # ---- connect ---------------------------------------------------------------

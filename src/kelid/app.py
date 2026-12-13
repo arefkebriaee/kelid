@@ -11,11 +11,12 @@ from kelid.services.secret_store import KeyringSecretStore
 from kelid.services.session import Session
 from kelid.ui.browser_presenter import BrowserPresenter
 from kelid.ui.browser_view import BrowserView
+from kelid.ui.command_log_presenter import CommandLogPresenter
 from kelid.ui.guide_presenter import GuidePresenter
 from kelid.ui.guide_view import GuideView
 from kelid.ui.main_window_presenter import MainWindowPresenter
 from kelid.ui.main_window_view import MainWindowView
-from kelid.ui.qt_async import QtAsync, QtWatch
+from kelid.ui.qt_async import QtAsync, QtScheduler, QtWatch
 from kelid.ui.server_dialog_presenter import ServerDialogPresenter
 from kelid.ui.server_dialog_view import ServerDialogView
 from kelid.ui.theme import QSS
@@ -27,6 +28,7 @@ def main() -> int:
     app.setApplicationName("Kelid")
     app.setStyleSheet(QSS)
     store, secrets, run_async, watch = ProfileStore(), KeyringSecretStore(), QtAsync(), QtWatch()
+    scheduler = QtScheduler()
     window = MainWindowView()
 
     def open_dialog(profile: ConnectionProfile | None, on_saved) -> None:
@@ -43,7 +45,9 @@ def main() -> int:
         view = BrowserView()
         vp = ValuePanelPresenter(view.value_panel, session, watch)
         view.value_panel.set_presenter(vp)
-        bp = BrowserPresenter(view, session, watch, profile, events, vp)
+        lp = CommandLogPresenter(view.log_view, session.log, scheduler, profile.name)
+        view.log_view.set_presenter(lp)
+        bp = BrowserPresenter(view, session, watch, profile, events, vp, lp)
         view.set_presenter(bp)
         window.add_panel(profile.id, view)
         bp.on_opened()

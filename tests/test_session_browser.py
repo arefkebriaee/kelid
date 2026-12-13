@@ -42,7 +42,7 @@ class FakeClient:
 
 def test_session_scan_uses_gate_and_meta():
     c = FakeClient()
-    s = Session(ConnectionProfile(name="t"), lambda: "pw", opener=lambda p, pw: (c, 3, "Redis", "7.0"))
+    s = Session(ConnectionProfile(name="t"), lambda: "pw", opener=lambda p, pw, log=None: (c, 3, "Redis", "7.0"))
     info = s.connect().result(5)
     assert (info.product, info.dbsize, info.protocol) == ("Redis", 3, 3)
     assert info.databases == {0: 3, 4: 9}
@@ -288,7 +288,7 @@ class PagerClient:
 
 def session_with(data):
     c = PagerClient(data)
-    s = Session(ConnectionProfile(name="t"), lambda: None, opener=lambda p, pw: (c, 3, "Redis", "7.0"))
+    s = Session(ConnectionProfile(name="t"), lambda: None, opener=lambda p, pw, log=None: (c, 3, "Redis", "7.0"))
     s._client = c
     return s, c
 

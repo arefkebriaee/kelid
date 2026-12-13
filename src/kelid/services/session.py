@@ -12,6 +12,7 @@ from typing import Callable
 
 from kelid.domain.profile import ConnectionProfile
 from kelid.services import command_gate
+from kelid.services.command_log import CommandLog
 from kelid.domain.paging import PAGE_ROWS, Deduper, Page, format_score
 from kelid.services.client_factory import open_client
 
@@ -89,6 +90,8 @@ class Session:
         self._closed = False
         self._lock = threading.Lock()
         self.info: SessionInfo | None = None
+        self.log = CommandLog()
+        self._connections = 0
 
     # ---- public API: every method returns a Future ----------------------------
     def connect(self) -> Future:
@@ -129,6 +132,7 @@ class Session:
         except RuntimeError:
             pass
         self._pool.shutdown(wait=False)
+        self.log.close()
 
     # ---- worker-thread side ----------------------------------------------------
     def _submit(self, fn, *args) -> Future:
@@ -139,14 +143,26 @@ class Session:
             f.set_exception(RuntimeError("Session is closed"))
             return f
 
+    def _gate(self, *args) -> None:
+        """Gate check; a refusal is logged as blocked (never sent) and re-raised."""
+        name = args[0].decode("utf-8", "replace") if isinstance(args[0], (bytes, bytearray)) else str(args[0])
+        try:
+            command_gate.check(name)
+        except command_gate.CommandNotAllowed as exc:
+            self.log.blocked(args, str(exc))
+            raise
+
     def _exec(self, *args):
-        command_gate.check(str(args[0]))
+        self._gate(*args)
         return self._client.execute_command(*args)
 
     def _connect(self) -> SessionInfo:
         self._close_client()
         password = self._password_provider()
-        client, proto, product, version = self._opener(self.profile, password)
+        self.log.add_secret(password)
+        self._connections += 1
+        self.log.marker(f"-- connection #{self._connections}  {self.profile.host}:{self.profile.port}  DB {self.profile.db}")
+        client, proto, product, version = self._opener(self.profile, password, self.log)
         self._client = client
         self.info = SessionInfo(product, version, proto, self.profile.db, int(self._exec("DBSIZE")),
                                 self._keyspace())
@@ -179,8 +195,8 @@ class Session:
         if keys:
             pipe = self._client.pipeline(transaction=False)
             for k in keys:
-                command_gate.check("TYPE"); pipe.execute_command("TYPE", k)
-                command_gate.check("PTTL"); pipe.execute_command("PTTL", k)
+                self._gate("TYPE", k); pipe.execute_command("TYPE", k)
+                self._gate("PTTL", k); pipe.execute_command("PTTL", k)
             out = pipe.execute(raise_on_error=False)
             for i in range(len(keys)):
                 t, ms = out[2 * i], out[2 * i + 1]
@@ -193,8 +209,11 @@ class Session:
     def _open_value(self, key: bytes) -> ValueHead:
         pipe = self._client.pipeline(transaction=False)
         for cmd in ("TYPE", "PTTL"):
-            command_gate.check(cmd); pipe.execute_command(cmd, key)
-        t, ms = pipe.execute(raise_on_error=True)
+            self._gate(cmd, key); pipe.execute_command(cmd, key)
+        t, ms = pipe.execute(raise_on_error=False)
+        for r in (t, ms):
+            if isinstance(r, BaseException):
+                raise r
         raw = _text(t)
         if raw == "none":
             return ValueHead(key, "none", -2, 0, raw)

@@ -60,11 +60,11 @@ def classify_error(exc: BaseException) -> tuple[str, str]:
     return "error", "Could not connect."
 
 
-def test_connection(p: ConnectionProfile, password: str | None) -> TestResult:
+def test_connection(p: ConnectionProfile, password: str | None, observer=None) -> TestResult:
     from kelid.services.client_factory import open_client
 
     try:
-        client, proto, product, version = open_client(p, password)
+        client, proto, product, version = open_client(p, password, observer)
     except Exception as exc:
         label, message = classify_error(exc)
         return TestResult(False, f"{label[:1].upper()}{label[1:]}: {message}", str(exc))
