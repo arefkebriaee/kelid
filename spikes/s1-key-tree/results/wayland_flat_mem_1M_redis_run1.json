@@ -1,0 +1,192 @@
+{
+ "args": {
+  "backend": "mem",
+  "view": "flat",
+  "n": 1000000,
+  "source": "redis",
+  "redis_port": 35229,
+  "db": 1,
+  "layout": "tree",
+  "attach": "early",
+  "plain": false,
+  "scenarios": "expand,scroll,refresh",
+  "slice_ms": 8.0,
+  "out": "results/wayland_flat_mem_1M_redis_run1.json",
+  "hold": 0
+ },
+ "platform": "wayland",
+ "load_start": [
+  3.85546875,
+  4.529296875,
+  4.2705078125
+ ],
+ "rss_baseline_mb": 89.5,
+ "ingest": {
+  "seconds": 2.31,
+  "keys_per_s": 433486,
+  "first_page_ms": 157.1,
+  "insert_signals": 23,
+  "publish_max_ms": 4.4,
+  "slice_max_ms": 15.3,
+  "big_blocks_at_s_ms": [],
+  "ticks": 267,
+  "max_block_ms": 20.1,
+  "p99_block_ms": 18.8,
+  "blocks_gt50ms": 0,
+  "blocks_gt100ms": 0,
+  "gc_passes": 398,
+  "gc_gen2_passes": 0,
+  "gc_max_ms": 3.4,
+  "gc_gen2_max_ms": 0,
+  "keys_loaded": 1000000,
+  "expected": 1000000
+ },
+ "rss_after_ingest_mb": 269.2,
+ "rss_growth_mb": 179.7,
+ "root_rows": 90010,
+ "expand": {
+  "bulk_100k": {
+   "children": 100000,
+   "expand_ms": [
+    4.9,
+    4.9,
+    4.6,
+    4.5,
+    4.8
+   ],
+   "collapse_ms": [
+    5.2,
+    5.4,
+    5.0,
+    5.3,
+    5.0
+   ]
+  },
+  "session_big": {
+   "children": 135000,
+   "expand_ms": [
+    5.7,
+    5.1,
+    5.5,
+    5.2,
+    6.3
+   ],
+   "collapse_ms": [
+    5.4,
+    4.9,
+    5.6,
+    5.7,
+    5.3
+   ]
+  },
+  "small_folder": {
+   "children": 2,
+   "expand_ms": [
+    5.1
+   ]
+  }
+ },
+ "scroll": [
+  {
+   "label": "bulk 100k expanded, 3 rows/frame",
+   "frames": 395,
+   "rows": 189985,
+   "cost_ms_p50": 4.73,
+   "cost_ms_p99": 6.21,
+   "cost_ms_max": 6.68,
+   "fps_from_p99_cost": 161.0,
+   "fps_from_max_cost": 149.7,
+   "interval_ms_p50": 4.77,
+   "interval_ms_max": 6.72,
+   "fps_from_max_interval": 148.9
+  },
+  {
+   "label": "bulk 100k expanded, 25 rows/frame (fast flick)",
+   "frames": 295,
+   "rows": 189985,
+   "cost_ms_p50": 4.53,
+   "cost_ms_p99": 5.81,
+   "cost_ms_max": 5.87,
+   "fps_from_p99_cost": 172.2,
+   "fps_from_max_cost": 170.3,
+   "interval_ms_p50": 4.57,
+   "interval_ms_max": 5.92,
+   "fps_from_max_interval": 169.0
+  },
+  {
+   "label": "bulk 100k expanded, 2000 rows/frame (scrollbar drag)",
+   "frames": 195,
+   "rows": 189985,
+   "cost_ms_p50": 4.9,
+   "cost_ms_p99": 5.94,
+   "cost_ms_max": 6.06,
+   "fps_from_p99_cost": 168.3,
+   "fps_from_max_cost": 165.0,
+   "interval_ms_p50": 4.94,
+   "interval_ms_max": 6.1,
+   "fps_from_max_interval": 164.0
+  },
+  {
+   "label": "session folder (135,000 rows, expand 5 ms) 25 rows/frame",
+   "frames": 295,
+   "rows": 224985,
+   "cost_ms_p50": 5.26,
+   "cost_ms_p99": 6.66,
+   "cost_ms_max": 6.87,
+   "fps_from_p99_cost": 150.2,
+   "fps_from_max_cost": 145.6,
+   "interval_ms_p50": 5.3,
+   "interval_ms_max": 6.91,
+   "fps_from_max_interval": 144.6
+  },
+  {
+   "label": "session folder 5000 rows/frame (scrollbar drag)",
+   "frames": 195,
+   "rows": 224985,
+   "cost_ms_p50": 5.19,
+   "cost_ms_p99": 7.09,
+   "cost_ms_max": 7.09,
+   "fps_from_p99_cost": 141.1,
+   "fps_from_max_cost": 141.0,
+   "interval_ms_p50": 5.22,
+   "interval_ms_max": 7.15,
+   "fps_from_max_interval": 140.0
+  },
+  {
+   "label": "collapsed root, 3 rows/frame",
+   "frames": 295,
+   "rows": 89985,
+   "cost_ms_p50": 5.26,
+   "cost_ms_p99": 6.7,
+   "cost_ms_max": 7.04,
+   "fps_from_p99_cost": 149.2,
+   "fps_from_max_cost": 142.1,
+   "interval_ms_p50": 5.3,
+   "interval_ms_max": 7.09,
+   "fps_from_max_interval": 141.0
+  }
+ ],
+ "refresh": {
+  "rescan_s": 2.04,
+  "swap_restore_ms": 10.6,
+  "peak_rss_during_rescan_mb": 350.0,
+  "baseline_before_rescan_mb": 269.2,
+  "expanded_before": 5,
+  "expanded_restored": 5,
+  "selection_preserved": true,
+  "top_row_before": "00062423",
+  "top_row_after": "00062423",
+  "top_row_preserved": true,
+  "rescan_big_blocks_at_s_ms": [],
+  "rescan_ticks": 184,
+  "rescan_max_block_ms": 18.6,
+  "rescan_p99_block_ms": 17.8,
+  "rescan_blocks_gt50ms": 0,
+  "rescan_blocks_gt100ms": 0
+ },
+ "load_end": [
+  3.75830078125,
+  4.47119140625,
+  4.255859375
+ ]
+}

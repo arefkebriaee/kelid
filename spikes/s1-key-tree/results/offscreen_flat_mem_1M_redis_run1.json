@@ -1,0 +1,206 @@
+{
+ "args": {
+  "backend": "mem",
+  "view": "flat",
+  "n": 1000000,
+  "source": "redis",
+  "redis_port": 35229,
+  "db": 1,
+  "layout": "tree",
+  "attach": "early",
+  "plain": false,
+  "scenarios": "expand,scroll,refresh",
+  "slice_ms": 8.0,
+  "out": "results/offscreen_flat_mem_1M_redis_run1.json",
+  "hold": 0
+ },
+ "platform": "offscreen",
+ "load_start": [
+  6.34033203125,
+  4.521484375,
+  3.5009765625
+ ],
+ "rss_baseline_mb": 68.0,
+ "ingest": {
+  "seconds": 2.45,
+  "keys_per_s": 407832,
+  "first_page_ms": 129.2,
+  "insert_signals": 23,
+  "publish_max_ms": 4.4,
+  "slice_max_ms": 54.7,
+  "big_blocks_at_s_ms": [
+   [
+    2.15,
+    51
+   ]
+  ],
+  "ticks": 273,
+  "max_block_ms": 50.9,
+  "p99_block_ms": 37.2,
+  "blocks_gt50ms": 1,
+  "blocks_gt100ms": 0,
+  "gc_passes": 410,
+  "gc_gen2_passes": 3,
+  "gc_max_ms": 44.0,
+  "gc_gen2_max_ms": 44.0,
+  "keys_loaded": 1000000,
+  "expected": 1000000
+ },
+ "rss_after_ingest_mb": 234.8,
+ "rss_growth_mb": 166.8,
+ "root_rows": 90010,
+ "expand": {
+  "bulk_100k": {
+   "children": 100000,
+   "expand_ms": [
+    4.4,
+    3.9,
+    3.8,
+    3.8,
+    3.9
+   ],
+   "collapse_ms": [
+    4.3,
+    4.2,
+    4.1,
+    4.3,
+    4.2
+   ]
+  },
+  "session_big": {
+   "children": 135000,
+   "expand_ms": [
+    4.4,
+    4.4,
+    4.2,
+    4.5,
+    4.5
+   ],
+   "collapse_ms": [
+    4.4,
+    4.2,
+    4.2,
+    4.5,
+    4.3
+   ]
+  },
+  "small_folder": {
+   "children": 2,
+   "expand_ms": [
+    4.3
+   ]
+  }
+ },
+ "scroll": [
+  {
+   "label": "bulk 100k expanded, 3 rows/frame",
+   "frames": 395,
+   "rows": 189985,
+   "cost_ms_p50": 3.9,
+   "cost_ms_p99": 5.38,
+   "cost_ms_max": 6.08,
+   "fps_from_p99_cost": 185.9,
+   "fps_from_max_cost": 164.4,
+   "interval_ms_p50": 3.92,
+   "interval_ms_max": 6.12,
+   "fps_from_max_interval": 163.4
+  },
+  {
+   "label": "bulk 100k expanded, 25 rows/frame (fast flick)",
+   "frames": 295,
+   "rows": 189985,
+   "cost_ms_p50": 3.8,
+   "cost_ms_p99": 6.07,
+   "cost_ms_max": 6.74,
+   "fps_from_p99_cost": 164.7,
+   "fps_from_max_cost": 148.3,
+   "interval_ms_p50": 3.82,
+   "interval_ms_max": 6.77,
+   "fps_from_max_interval": 147.7
+  },
+  {
+   "label": "bulk 100k expanded, 2000 rows/frame (scrollbar drag)",
+   "frames": 195,
+   "rows": 189985,
+   "cost_ms_p50": 4.24,
+   "cost_ms_p99": 5.49,
+   "cost_ms_max": 5.87,
+   "fps_from_p99_cost": 182.0,
+   "fps_from_max_cost": 170.5,
+   "interval_ms_p50": 4.26,
+   "interval_ms_max": 5.89,
+   "fps_from_max_interval": 169.7
+  },
+  {
+   "label": "session folder (135,000 rows, expand 6 ms) 25 rows/frame",
+   "frames": 295,
+   "rows": 224985,
+   "cost_ms_p50": 4.31,
+   "cost_ms_p99": 6.26,
+   "cost_ms_max": 7.24,
+   "fps_from_p99_cost": 159.8,
+   "fps_from_max_cost": 138.0,
+   "interval_ms_p50": 4.33,
+   "interval_ms_max": 7.29,
+   "fps_from_max_interval": 137.2
+  },
+  {
+   "label": "session folder 5000 rows/frame (scrollbar drag)",
+   "frames": 195,
+   "rows": 224985,
+   "cost_ms_p50": 4.57,
+   "cost_ms_p99": 6.32,
+   "cost_ms_max": 6.46,
+   "fps_from_p99_cost": 158.2,
+   "fps_from_max_cost": 154.7,
+   "interval_ms_p50": 4.6,
+   "interval_ms_max": 6.49,
+   "fps_from_max_interval": 154.1
+  },
+  {
+   "label": "collapsed root, 3 rows/frame",
+   "frames": 295,
+   "rows": 89985,
+   "cost_ms_p50": 4.34,
+   "cost_ms_p99": 5.71,
+   "cost_ms_max": 5.85,
+   "fps_from_p99_cost": 175.2,
+   "fps_from_max_cost": 170.9,
+   "interval_ms_p50": 4.37,
+   "interval_ms_max": 5.88,
+   "fps_from_max_interval": 170.1
+  }
+ ],
+ "refresh": {
+  "rescan_s": 2.13,
+  "swap_restore_ms": 9.7,
+  "peak_rss_during_rescan_mb": 316.8,
+  "baseline_before_rescan_mb": 234.8,
+  "expanded_before": 5,
+  "expanded_restored": 5,
+  "selection_preserved": true,
+  "top_row_before": "00062423",
+  "top_row_after": "00062423",
+  "top_row_preserved": true,
+  "rescan_big_blocks_at_s_ms": [
+   [
+    0.28,
+    55
+   ],
+   [
+    0.911,
+    72
+   ]
+  ],
+  "rescan_ticks": 188,
+  "rescan_max_block_ms": 72.0,
+  "rescan_p99_block_ms": 54.7,
+  "rescan_blocks_gt50ms": 2,
+  "rescan_blocks_gt100ms": 0
+ },
+ "load_end": [
+  6.5673828125,
+  4.66064453125,
+  3.5634765625
+ ]
+}

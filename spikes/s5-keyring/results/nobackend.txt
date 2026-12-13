@@ -1,0 +1,12 @@
+container_env                              exited                       0.13s  backend=keyring.backends.fail.Keyring  steps={'set': 'keyring.errors.NoKeyringError', 'gone_after': 'n/a: NoKeyringError'}
+dbus_unset_but_runtime_dir_set             exited                       0.13s  backend=keyring.backends.fail.Keyring  steps={'set': 'keyring.errors.NoKeyringError', 'gone_after': 'n/a: NoKeyringError'}
+dbus_invalid_path                          exited                       0.13s  backend=keyring.backends.fail.Keyring  steps={'set': 'keyring.errors.NoKeyringError', 'gone_after': 'n/a: NoKeyringError'}
+dbus_garbage_address                       exited                       0.13s  backend=keyring.backends.fail.Keyring  steps={'set': 'keyring.errors.NoKeyringError', 'gone_after': 'n/a: NoKeyringError'}
+dbus_stale_socket                          exited                       0.13s  backend=keyring.backends.fail.Keyring  steps={'set': 'keyring.errors.NoKeyringError', 'gone_after': 'n/a: NoKeyringError'}
+dbus_wedged_daemon                         exited                       1.14s  backend=keyring.backends.fail.Keyring  steps={'set': 'keyring.errors.NoKeyringError', 'gone_after': 'n/a: NoKeyringError'}
+fail_backend_explicit                      exited                       0.09s  backend=keyring.backends.fail.Keyring  steps={'set': 'keyring.errors.NoKeyringError', 'gone_after': 'n/a: NoKeyringError'}
+null_backend_explicit                      exited                       0.08s  backend=keyring.backends.null.Keyring  steps={'set': 'ok', 'get': 'ok', 'delete': 'ok', 'gone_after': True}
+dbus_up_no_secret_service                  exited                       0.14s  backend=keyring.backends.fail.Keyring  steps={'set': 'keyring.errors.NoKeyringError', 'gone_after': 'n/a: NoKeyringError'}
+gnome_keyring_locked_no_prompt_ui          exited                        0.2s  backend=keyring.backends.SecretService.Keyring  steps={'set': 'keyring.errors.InitError', 'gone_after': 'n/a: InitError'}
+gnome_keyring_unlocked_via_stdin           exited                       0.22s  backend=keyring.backends.SecretService.Keyring  steps={'set': 'ok', 'get': 'ok', 'delete': 'ok', 'gone_after': True}
+gnome_keyring_wedged_sigstop               exited                      14.05s  backend=-  steps={}

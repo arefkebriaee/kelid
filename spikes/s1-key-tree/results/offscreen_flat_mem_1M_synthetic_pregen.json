@@ -1,0 +1,192 @@
+{
+ "args": {
+  "backend": "mem",
+  "view": "flat",
+  "n": 1000000,
+  "source": "synthetic",
+  "redis_port": null,
+  "db": 0,
+  "layout": "tree",
+  "attach": "early",
+  "plain": false,
+  "scenarios": "expand,scroll,refresh",
+  "slice_ms": 8.0,
+  "out": "results/offscreen_flat_mem_1M_synthetic_pregen.json",
+  "hold": 0
+ },
+ "platform": "offscreen",
+ "load_start": [
+  3.42333984375,
+  4.50830078125,
+  4.25634765625
+ ],
+ "rss_baseline_mb": 68.0,
+ "ingest": {
+  "seconds": 1.61,
+  "keys_per_s": 622257,
+  "first_page_ms": 8.9,
+  "insert_signals": 17,
+  "publish_max_ms": 1.4,
+  "slice_max_ms": 18.6,
+  "big_blocks_at_s_ms": [],
+  "ticks": 205,
+  "max_block_ms": 17.1,
+  "p99_block_ms": 15.2,
+  "blocks_gt50ms": 0,
+  "blocks_gt100ms": 0,
+  "gc_passes": 357,
+  "gc_gen2_passes": 0,
+  "gc_max_ms": 12.4,
+  "gc_gen2_max_ms": 0,
+  "keys_loaded": 1000000,
+  "expected": 1000000
+ },
+ "rss_after_ingest_mb": 249.9,
+ "rss_growth_mb": 102.7,
+ "root_rows": 90010,
+ "expand": {
+  "bulk_100k": {
+   "children": 100000,
+   "expand_ms": [
+    4.5,
+    4.1,
+    4.4,
+    4.0,
+    4.0
+   ],
+   "collapse_ms": [
+    4.4,
+    6.6,
+    4.6,
+    5.6,
+    4.5
+   ]
+  },
+  "session_big": {
+   "children": 135000,
+   "expand_ms": [
+    4.8,
+    4.5,
+    4.3,
+    4.7,
+    4.4
+   ],
+   "collapse_ms": [
+    4.6,
+    4.2,
+    4.6,
+    4.3,
+    4.3
+   ]
+  },
+  "small_folder": {
+   "children": 2,
+   "expand_ms": [
+    4.7
+   ]
+  }
+ },
+ "scroll": [
+  {
+   "label": "bulk 100k expanded, 3 rows/frame",
+   "frames": 395,
+   "rows": 189985,
+   "cost_ms_p50": 3.83,
+   "cost_ms_p99": 4.72,
+   "cost_ms_max": 5.12,
+   "fps_from_p99_cost": 211.8,
+   "fps_from_max_cost": 195.3,
+   "interval_ms_p50": 3.85,
+   "interval_ms_max": 5.14,
+   "fps_from_max_interval": 194.4
+  },
+  {
+   "label": "bulk 100k expanded, 25 rows/frame (fast flick)",
+   "frames": 295,
+   "rows": 189985,
+   "cost_ms_p50": 3.68,
+   "cost_ms_p99": 4.51,
+   "cost_ms_max": 5.36,
+   "fps_from_p99_cost": 221.6,
+   "fps_from_max_cost": 186.7,
+   "interval_ms_p50": 3.7,
+   "interval_ms_max": 5.39,
+   "fps_from_max_interval": 185.5
+  },
+  {
+   "label": "bulk 100k expanded, 2000 rows/frame (scrollbar drag)",
+   "frames": 195,
+   "rows": 189985,
+   "cost_ms_p50": 4.0,
+   "cost_ms_p99": 4.68,
+   "cost_ms_max": 4.71,
+   "fps_from_p99_cost": 213.6,
+   "fps_from_max_cost": 212.4,
+   "interval_ms_p50": 4.02,
+   "interval_ms_max": 4.73,
+   "fps_from_max_interval": 211.2
+  },
+  {
+   "label": "session folder (135,000 rows, expand 4 ms) 25 rows/frame",
+   "frames": 295,
+   "rows": 224985,
+   "cost_ms_p50": 4.17,
+   "cost_ms_p99": 4.56,
+   "cost_ms_max": 4.7,
+   "fps_from_p99_cost": 219.1,
+   "fps_from_max_cost": 212.8,
+   "interval_ms_p50": 4.18,
+   "interval_ms_max": 4.73,
+   "fps_from_max_interval": 211.6
+  },
+  {
+   "label": "session folder 5000 rows/frame (scrollbar drag)",
+   "frames": 195,
+   "rows": 224985,
+   "cost_ms_p50": 4.14,
+   "cost_ms_p99": 4.72,
+   "cost_ms_max": 5.19,
+   "fps_from_p99_cost": 212.0,
+   "fps_from_max_cost": 192.8,
+   "interval_ms_p50": 4.16,
+   "interval_ms_max": 4.74,
+   "fps_from_max_interval": 210.9
+  },
+  {
+   "label": "collapsed root, 3 rows/frame",
+   "frames": 295,
+   "rows": 89985,
+   "cost_ms_p50": 4.24,
+   "cost_ms_p99": 5.28,
+   "cost_ms_max": 5.51,
+   "fps_from_p99_cost": 189.4,
+   "fps_from_max_cost": 181.4,
+   "interval_ms_p50": 4.26,
+   "interval_ms_max": 5.54,
+   "fps_from_max_interval": 180.4
+  }
+ ],
+ "refresh": {
+  "rescan_s": 1.53,
+  "swap_restore_ms": 8.7,
+  "peak_rss_during_rescan_mb": 328.6,
+  "baseline_before_rescan_mb": 250.0,
+  "expanded_before": 5,
+  "expanded_restored": 5,
+  "selection_preserved": true,
+  "top_row_before": "00001234",
+  "top_row_after": "00001234",
+  "top_row_preserved": true,
+  "rescan_big_blocks_at_s_ms": [],
+  "rescan_ticks": 150,
+  "rescan_max_block_ms": 12.6,
+  "rescan_p99_block_ms": 10.4,
+  "rescan_blocks_gt50ms": 0,
+  "rescan_blocks_gt100ms": 0
+ },
+ "load_end": [
+  3.7265625,
+  4.5400390625,
+  4.26953125
+ ]
+}

@@ -1,0 +1,52 @@
+{
+ "args": {
+  "backend": "mem",
+  "view": "flat",
+  "n": 5000000,
+  "source": "redis",
+  "redis_port": 35229,
+  "db": 0,
+  "layout": "tree",
+  "attach": "early",
+  "plain": false,
+  "scenarios": "none",
+  "slice_ms": 8.0,
+  "out": "results/offscreen_flat_mem_5M_redis_gcfreeze_run1.json",
+  "hold": 0
+ },
+ "platform": "offscreen",
+ "load_start": [
+  6.408203125,
+  5.20849609375,
+  3.8837890625
+ ],
+ "rss_baseline_mb": 67.9,
+ "ingest": {
+  "seconds": 13.08,
+  "keys_per_s": 382290,
+  "first_page_ms": 134.4,
+  "insert_signals": 130,
+  "publish_max_ms": 6.4,
+  "slice_max_ms": 31.1,
+  "big_blocks_at_s_ms": [],
+  "ticks": 1154,
+  "max_block_ms": 31.2,
+  "p99_block_ms": 20.0,
+  "blocks_gt50ms": 0,
+  "blocks_gt100ms": 0,
+  "gc_passes": 1837,
+  "gc_gen2_passes": 0,
+  "gc_max_ms": 8.2,
+  "gc_gen2_max_ms": 0,
+  "keys_loaded": 5000000,
+  "expected": 5000000
+ },
+ "rss_after_ingest_mb": 720.8,
+ "rss_growth_mb": 652.9,
+ "root_rows": 490010,
+ "load_end": [
+  6.078125,
+  5.19677734375,
+  3.90283203125
+ ]
+}

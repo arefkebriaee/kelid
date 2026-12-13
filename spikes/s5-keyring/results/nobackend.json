@@ -1,0 +1,359 @@
+{
+ "container_env": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 0.13,
+  "result": {
+   "import_s": 0.053,
+   "get_keyring": "keyring.backends.fail.Keyring",
+   "priority": 0,
+   "get_keyring_s": 0.04,
+   "steps": {
+    "set": {
+     "ok": false,
+     "s": 0.0,
+     "exc": {
+      "type": "keyring.errors.NoKeyringError",
+      "mro": [
+       "NoKeyringError",
+       "KeyringError",
+       "RuntimeError",
+       "Exception",
+       "BaseException"
+      ],
+      "msg": "No recommended backend was available. Install a recommended 3rd party backend package; or, install the keyrings.alt package if you want to use the non-recommended backends. See https://pypi.org/projec"
+     }
+    },
+    "gone_after": "n/a: NoKeyringError"
+   }
+  },
+  "stderr_tail": [],
+  "stdout_tail": null
+ },
+ "dbus_unset_but_runtime_dir_set": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 0.13,
+  "result": {
+   "import_s": 0.053,
+   "get_keyring": "keyring.backends.fail.Keyring",
+   "priority": 0,
+   "get_keyring_s": 0.04,
+   "steps": {
+    "set": {
+     "ok": false,
+     "s": 0.0,
+     "exc": {
+      "type": "keyring.errors.NoKeyringError",
+      "mro": [
+       "NoKeyringError",
+       "KeyringError",
+       "RuntimeError",
+       "Exception",
+       "BaseException"
+      ],
+      "msg": "No recommended backend was available. Install a recommended 3rd party backend package; or, install the keyrings.alt package if you want to use the non-recommended backends. See https://pypi.org/projec"
+     }
+    },
+    "gone_after": "n/a: NoKeyringError"
+   }
+  },
+  "stderr_tail": [],
+  "stdout_tail": null
+ },
+ "dbus_invalid_path": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 0.13,
+  "result": {
+   "import_s": 0.054,
+   "get_keyring": "keyring.backends.fail.Keyring",
+   "priority": 0,
+   "get_keyring_s": 0.041,
+   "steps": {
+    "set": {
+     "ok": false,
+     "s": 0.0,
+     "exc": {
+      "type": "keyring.errors.NoKeyringError",
+      "mro": [
+       "NoKeyringError",
+       "KeyringError",
+       "RuntimeError",
+       "Exception",
+       "BaseException"
+      ],
+      "msg": "No recommended backend was available. Install a recommended 3rd party backend package; or, install the keyrings.alt package if you want to use the non-recommended backends. See https://pypi.org/projec"
+     }
+    },
+    "gone_after": "n/a: NoKeyringError"
+   }
+  },
+  "stderr_tail": [],
+  "stdout_tail": null
+ },
+ "dbus_garbage_address": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 0.13,
+  "result": {
+   "import_s": 0.054,
+   "get_keyring": "keyring.backends.fail.Keyring",
+   "priority": 0,
+   "get_keyring_s": 0.041,
+   "steps": {
+    "set": {
+     "ok": false,
+     "s": 0.0,
+     "exc": {
+      "type": "keyring.errors.NoKeyringError",
+      "mro": [
+       "NoKeyringError",
+       "KeyringError",
+       "RuntimeError",
+       "Exception",
+       "BaseException"
+      ],
+      "msg": "No recommended backend was available. Install a recommended 3rd party backend package; or, install the keyrings.alt package if you want to use the non-recommended backends. See https://pypi.org/projec"
+     }
+    },
+    "gone_after": "n/a: NoKeyringError"
+   }
+  },
+  "stderr_tail": [],
+  "stdout_tail": null
+ },
+ "dbus_stale_socket": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 0.13,
+  "result": {
+   "import_s": 0.055,
+   "get_keyring": "keyring.backends.fail.Keyring",
+   "priority": 0,
+   "get_keyring_s": 0.041,
+   "steps": {
+    "set": {
+     "ok": false,
+     "s": 0.0,
+     "exc": {
+      "type": "keyring.errors.NoKeyringError",
+      "mro": [
+       "NoKeyringError",
+       "KeyringError",
+       "RuntimeError",
+       "Exception",
+       "BaseException"
+      ],
+      "msg": "No recommended backend was available. Install a recommended 3rd party backend package; or, install the keyrings.alt package if you want to use the non-recommended backends. See https://pypi.org/projec"
+     }
+    },
+    "gone_after": "n/a: NoKeyringError"
+   }
+  },
+  "stderr_tail": [],
+  "stdout_tail": null
+ },
+ "dbus_wedged_daemon": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 1.14,
+  "result": {
+   "import_s": 0.055,
+   "get_keyring": "keyring.backends.fail.Keyring",
+   "priority": 0,
+   "get_keyring_s": 1.044,
+   "steps": {
+    "set": {
+     "ok": false,
+     "s": 0.0,
+     "exc": {
+      "type": "keyring.errors.NoKeyringError",
+      "mro": [
+       "NoKeyringError",
+       "KeyringError",
+       "RuntimeError",
+       "Exception",
+       "BaseException"
+      ],
+      "msg": "No recommended backend was available. Install a recommended 3rd party backend package; or, install the keyrings.alt package if you want to use the non-recommended backends. See https://pypi.org/projec"
+     }
+    },
+    "gone_after": "n/a: NoKeyringError"
+   }
+  },
+  "stderr_tail": [],
+  "stdout_tail": null
+ },
+ "fail_backend_explicit": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 0.09,
+  "result": {
+   "import_s": 0.057,
+   "get_keyring": "keyring.backends.fail.Keyring",
+   "priority": 0,
+   "get_keyring_s": 0.0,
+   "steps": {
+    "set": {
+     "ok": false,
+     "s": 0.0,
+     "exc": {
+      "type": "keyring.errors.NoKeyringError",
+      "mro": [
+       "NoKeyringError",
+       "KeyringError",
+       "RuntimeError",
+       "Exception",
+       "BaseException"
+      ],
+      "msg": "No recommended backend was available. Install a recommended 3rd party backend package; or, install the keyrings.alt package if you want to use the non-recommended backends. See https://pypi.org/projec"
+     }
+    },
+    "gone_after": "n/a: NoKeyringError"
+   }
+  },
+  "stderr_tail": [],
+  "stdout_tail": null
+ },
+ "null_backend_explicit": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 0.08,
+  "result": {
+   "import_s": 0.055,
+   "get_keyring": "keyring.backends.null.Keyring",
+   "priority": -1,
+   "get_keyring_s": 0.0,
+   "steps": {
+    "set": {
+     "ok": true,
+     "s": 0.0,
+     "value_matches": null
+    },
+    "get": {
+     "ok": true,
+     "s": 0.0,
+     "value_matches": false
+    },
+    "delete": {
+     "ok": true,
+     "s": 0.0,
+     "value_matches": null
+    },
+    "gone_after": true
+   }
+  },
+  "stderr_tail": [],
+  "stdout_tail": null
+ },
+ "dbus_up_no_secret_service": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 0.14,
+  "result": {
+   "import_s": 0.057,
+   "get_keyring": "keyring.backends.fail.Keyring",
+   "priority": 0,
+   "get_keyring_s": 0.044,
+   "steps": {
+    "set": {
+     "ok": false,
+     "s": 0.0,
+     "exc": {
+      "type": "keyring.errors.NoKeyringError",
+      "mro": [
+       "NoKeyringError",
+       "KeyringError",
+       "RuntimeError",
+       "Exception",
+       "BaseException"
+      ],
+      "msg": "No recommended backend was available. Install a recommended 3rd party backend package; or, install the keyrings.alt package if you want to use the non-recommended backends. See https://pypi.org/projec"
+     }
+    },
+    "gone_after": "n/a: NoKeyringError"
+   }
+  },
+  "stderr_tail": [],
+  "stdout_tail": null
+ },
+ "gnome_keyring_locked_no_prompt_ui": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 0.2,
+  "result": {
+   "import_s": 0.059,
+   "get_keyring": "keyring.backends.SecretService.Keyring",
+   "priority": 5,
+   "get_keyring_s": 0.049,
+   "steps": {
+    "set": {
+     "ok": false,
+     "s": 0.028,
+     "exc": {
+      "type": "keyring.errors.InitError",
+      "mro": [
+       "InitError",
+       "KeyringError",
+       "Exception",
+       "BaseException",
+       "object"
+      ],
+      "msg": "Failed to create the collection: Prompt dismissed.."
+     }
+    },
+    "gone_after": "n/a: InitError"
+   }
+  },
+  "stderr_tail": [
+   "",
+   "(gcr-prompter:31519): Gtk-WARNING **: 14:39:15.183: cannot open display: ",
+   "dbus-daemon[31492]: [session uid=1001 pid=31492] Activated service 'org.gnome.keyring.SystemPrompter' failed: Process org.gnome.keyring.SystemPrompter exited with status 1",
+   "** Message: 14:39:15.184: couldn't initialize prompt: GDBus.Error:org.freedesktop.DBus.Error.Spawn.ChildExited: Process org.gnome.keyring.SystemPrompter exited with status 1"
+  ],
+  "stdout_tail": null
+ },
+ "gnome_keyring_unlocked_via_stdin": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 0.22,
+  "result": {
+   "import_s": 0.06,
+   "get_keyring": "keyring.backends.SecretService.Keyring",
+   "priority": 5,
+   "get_keyring_s": 0.052,
+   "steps": {
+    "set": {
+     "ok": true,
+     "s": 0.0329,
+     "value_matches": null
+    },
+    "get": {
+     "ok": true,
+     "s": 0.0131,
+     "value_matches": true
+    },
+    "delete": {
+     "ok": true,
+     "s": 0.0096,
+     "value_matches": null
+    },
+    "gone_after": true
+   }
+  },
+  "stderr_tail": [],
+  "stdout_tail": null
+ },
+ "gnome_keyring_wedged_sigstop": {
+  "outcome": "exited",
+  "seconds": 14.05,
+  "stdout": [
+   "BASELINE",
+   "{\"import_s\": 0.055, \"get_keyring\": \"keyring.backends.SecretService.Keyring\", \"priority\": 5, \"get_keyring_s\": 0.046, \"steps\": {\"set\": {\"ok\": true, \"s\": 0.0571, \"value_matches\": null}, \"get\": {\"ok\": true, \"s\": 0.013, \"value_matches\": true}, \"delete\": {\"ok\": true, \"s\": 0.0213, \"value_matches\": null}, \"gone_after\": true}}",
+   "FROZEN",
+   "EXIT=124"
+  ],
+  "stderr_tail": []
+ }
+}

@@ -1,0 +1,107 @@
+{
+ "test": "blackhole",
+ "platform": "offscreen",
+ "redis": "7.0.15",
+ "redis_py": "8.2.0",
+ "hiredis_installed": true,
+ "load_start": [
+  2.7939453125,
+  3.19970703125,
+  3.6728515625
+ ],
+ "result": {
+  "control_no_blackhole": {
+   "pings": 150,
+   "rtt_ms_p50": 1.19,
+   "rtt_ms_p99": 1.45,
+   "rtt_ms_max": 6.31,
+   "timeouts": 0,
+   "hb_max_block_ms": 13.8,
+   "hb_p99_ms": 5.6,
+   "hb_gt100": 0,
+   "frames": 147,
+   "frame_cost_p50": 5.12,
+   "frame_cost_p99": 6.46,
+   "frame_cost_max": 9.29,
+   "frame_interval_p50": 15.9,
+   "frame_interval_p99": 16.9,
+   "frame_interval_max": 17.0
+  },
+  "A_hung_per_session_executors": {
+   "pings": 150,
+   "rtt_ms_p50": 1.19,
+   "rtt_ms_p99": 1.27,
+   "rtt_ms_max": 1.37,
+   "timeouts": 0,
+   "hb_max_block_ms": 7.9,
+   "hb_p99_ms": 5.7,
+   "hb_gt100": 0,
+   "frames": 146,
+   "frame_cost_p50": 4.99,
+   "frame_cost_p99": 8.45,
+   "frame_cost_max": 8.47,
+   "frame_interval_p50": 15.8,
+   "frame_interval_p99": 16.9,
+   "frame_interval_max": 16.9
+  },
+  "A_workers_still_blocked": 4,
+  "ANTIPATTERN_shared_pool_of_4": {
+   "pings": 5,
+   "rtt_ms_p50": 5000.0,
+   "rtt_ms_p99": 5000.0,
+   "rtt_ms_max": 5000.0,
+   "timeouts": 5,
+   "hb_max_block_ms": 9.7,
+   "hb_p99_ms": 5.9,
+   "hb_gt100": 0,
+   "frames": 1563,
+   "frame_cost_p50": 5.07,
+   "frame_cost_p99": 8.73,
+   "frame_cost_max": 9.45,
+   "frame_interval_p50": 15.8,
+   "frame_interval_p99": 16.9,
+   "frame_interval_max": 17.0
+  },
+  "A_abort_by_disconnect_ms": 1.7,
+  "A_abort_exceptions": [
+   [
+    "ConnectionError",
+    6
+   ],
+   [
+    "Cancelled(queued, never started)",
+    2
+   ]
+  ],
+  "connect_hang_timeout_2.0s": {
+   "A_failed_after_s": 2.0,
+   "A_exc": "TimeoutError",
+   "B": {
+    "pings": 60,
+    "rtt_ms_p50": 1.19,
+    "rtt_ms_p99": 1.32,
+    "rtt_ms_max": 1.32,
+    "timeouts": 0,
+    "hb_max_block_ms": 5.4,
+    "hb_p99_ms": 5.4,
+    "hb_gt100": 0,
+    "frames": 56,
+    "frame_cost_p50": 5.06,
+    "frame_cost_p99": 6.14,
+    "frame_cost_max": 6.14,
+    "frame_interval_p50": 15.8,
+    "frame_interval_p99": 16.9,
+    "frame_interval_max": 16.9
+   }
+  },
+  "blackhole_read_timeout_2s": {
+   "A_failed_after_s": 2.0,
+   "A_exc": "TimeoutError"
+  }
+ },
+ "load_end": [
+  3.05322265625,
+  3.2109375,
+  3.6572265625
+ ]
+}

@@ -1,0 +1,914 @@
+{
+ "p1": [
+  {
+   "line": 1,
+   "id": "000",
+   "note": "persian"
+  },
+  {
+   "line": 2,
+   "id": "001",
+   "note": "persian"
+  },
+  {
+   "line": 3,
+   "id": "002",
+   "note": "persian"
+  },
+  {
+   "line": 4,
+   "id": "003",
+   "note": "persian"
+  },
+  {
+   "line": 5,
+   "id": "004",
+   "note": "persian"
+  },
+  {
+   "line": 6,
+   "id": "005",
+   "note": "ZWNJ in verb prefix"
+  },
+  {
+   "line": 7,
+   "id": "006",
+   "note": "ZWNJ plural"
+  },
+  {
+   "line": 8,
+   "id": "007",
+   "note": "double ZWNJ"
+  },
+  {
+   "line": 9,
+   "id": "008",
+   "note": "persian"
+  },
+  {
+   "line": 10,
+   "id": "009",
+   "note": "persian"
+  },
+  {
+   "line": 11,
+   "id": "010",
+   "note": "persian"
+  },
+  {
+   "line": 12,
+   "id": "011",
+   "note": "persian"
+  },
+  {
+   "line": 13,
+   "id": "012",
+   "note": "Arabic vs Persian yeh/kaf mixed (must stay distinct)"
+  },
+  {
+   "line": 14,
+   "id": "013",
+   "note": "Arabic kaf (U+0643) and yeh (U+064A) inside Persian"
+  },
+  {
+   "line": 15,
+   "id": "014",
+   "note": "long wrapping paragraph"
+  },
+  {
+   "line": 16,
+   "id": "016",
+   "note": "arabic"
+  },
+  {
+   "line": 17,
+   "id": "017",
+   "note": "arabic"
+  },
+  {
+   "line": 18,
+   "id": "018",
+   "note": "harakat (combining marks)"
+  },
+  {
+   "line": 19,
+   "id": "019",
+   "note": "Quranic marks"
+  },
+  {
+   "line": 20,
+   "id": "020",
+   "note": "tatweel U+0640"
+  },
+  {
+   "line": 21,
+   "id": "021",
+   "note": "Arabic presentational forms (must stay as-is)"
+  },
+  {
+   "line": 22,
+   "id": "022",
+   "note": "ligature code points"
+  },
+  {
+   "line": 23,
+   "id": "023",
+   "note": "lam-alef ligature inputs"
+  },
+  {
+   "line": 24,
+   "id": "024",
+   "note": "Arabic-Indic digits"
+  },
+  {
+   "line": 25,
+   "id": "025",
+   "note": "Arabic decimal separator U+066B"
+  },
+  {
+   "line": 26,
+   "id": "026",
+   "note": "ALM"
+  },
+  {
+   "line": 27,
+   "id": "027",
+   "note": "Urdu letters"
+  },
+  {
+   "line": 28,
+   "id": "028",
+   "note": "Hebrew"
+  },
+  {
+   "line": 29,
+   "id": "029",
+   "note": "Persian digits U+06F0..06F9"
+  },
+  {
+   "line": 30,
+   "id": "030",
+   "note": "Arabic-Indic digits U+0660..0669"
+  },
+  {
+   "line": 31,
+   "id": "031",
+   "note": "Latin digits"
+  },
+  {
+   "line": 32,
+   "id": "032",
+   "note": "three digit scripts side by side"
+  },
+  {
+   "line": 33,
+   "id": "033",
+   "note": "digits"
+  },
+  {
+   "line": 34,
+   "id": "034",
+   "note": "digits"
+  },
+  {
+   "line": 35,
+   "id": "035",
+   "note": "digits"
+  },
+  {
+   "line": 36,
+   "id": "036",
+   "note": "digits"
+  }
+ ],
+ "p2": [
+  {
+   "line": 1,
+   "id": "037",
+   "note": "digits"
+  },
+  {
+   "line": 2,
+   "id": "038",
+   "note": "digits"
+  },
+  {
+   "line": 3,
+   "id": "039",
+   "note": "digits with colon separators"
+  },
+  {
+   "line": 4,
+   "id": "040",
+   "note": "digits"
+  },
+  {
+   "line": 5,
+   "id": "041",
+   "note": "mixed"
+  },
+  {
+   "line": 6,
+   "id": "042",
+   "note": "key-like with colon delimiters"
+  },
+  {
+   "line": 7,
+   "id": "043",
+   "note": "mixed"
+  },
+  {
+   "line": 8,
+   "id": "044",
+   "note": "mixed"
+  },
+  {
+   "line": 9,
+   "id": "045",
+   "note": "mixed"
+  },
+  {
+   "line": 10,
+   "id": "046",
+   "note": "mixed"
+  },
+  {
+   "line": 11,
+   "id": "047",
+   "note": "mixed"
+  },
+  {
+   "line": 12,
+   "id": "048",
+   "note": "mirrored brackets in RTL"
+  },
+  {
+   "line": 13,
+   "id": "049",
+   "note": "mixed"
+  },
+  {
+   "line": 14,
+   "id": "050",
+   "note": "neutral punctuation at run boundaries"
+  },
+  {
+   "line": 15,
+   "id": "051",
+   "note": "Arabic punctuation after LTR"
+  },
+  {
+   "line": 16,
+   "id": "052",
+   "note": "URL with Persian"
+  },
+  {
+   "line": 17,
+   "id": "053",
+   "note": "mixed"
+  },
+  {
+   "line": 18,
+   "id": "054",
+   "note": "mixed"
+  },
+  {
+   "line": 19,
+   "id": "055",
+   "note": "JSON object"
+  },
+  {
+   "line": 20,
+   "id": "056",
+   "note": "JSON array"
+  },
+  {
+   "line": 21,
+   "id": "057",
+   "note": "SQL"
+  },
+  {
+   "line": 22,
+   "id": "058",
+   "note": "mixed"
+  },
+  {
+   "line": 23,
+   "id": "059",
+   "note": "alternating runs"
+  },
+  {
+   "line": 24,
+   "id": "060",
+   "note": "Hebrew/Latin/digits"
+  },
+  {
+   "line": 25,
+   "id": "061",
+   "note": "digits around RTL"
+  },
+  {
+   "line": 26,
+   "id": "062",
+   "note": "digit run between RTL"
+  },
+  {
+   "line": 27,
+   "id": "063",
+   "note": "minus sign before digits"
+  },
+  {
+   "line": 28,
+   "id": "064",
+   "note": "percent"
+  },
+  {
+   "line": 29,
+   "id": "065",
+   "note": "arithmetic"
+  },
+  {
+   "line": 30,
+   "id": "066",
+   "note": "neutral only (RTL punctuation)"
+  },
+  {
+   "line": 31,
+   "id": "067",
+   "note": "spaces only"
+  },
+  {
+   "line": 32,
+   "id": "068",
+   "note": "pure LTR"
+  },
+  {
+   "line": 33,
+   "id": "073",
+   "note": "paren + digits first"
+  },
+  {
+   "line": 34,
+   "id": "074",
+   "note": "isolate first (first-strong skips isolate)"
+  },
+  {
+   "line": 35,
+   "id": "075",
+   "note": "leading ZWNJ"
+  },
+  {
+   "line": 36,
+   "id": "076",
+   "note": "trailing ZWNJ"
+  }
+ ],
+ "p3": [
+  {
+   "line": 1,
+   "id": "077",
+   "note": "only ZWNJ"
+  },
+  {
+   "line": 2,
+   "id": "078",
+   "note": "ZWJ between letters"
+  },
+  {
+   "line": 3,
+   "id": "079",
+   "note": "ZWJ forcing joins"
+  },
+  {
+   "line": 4,
+   "id": "080",
+   "note": "ZWNJ breaking joins"
+  },
+  {
+   "line": 5,
+   "id": "081",
+   "note": "LRM"
+  },
+  {
+   "line": 6,
+   "id": "082",
+   "note": "RLM around LTR text"
+  },
+  {
+   "line": 7,
+   "id": "083",
+   "note": "mixed marks"
+  },
+  {
+   "line": 8,
+   "id": "084",
+   "note": "RLM start, LRM end"
+  },
+  {
+   "line": 9,
+   "id": "085",
+   "note": "LRM at start of RTL text (AUTO -> LTR)"
+  },
+  {
+   "line": 10,
+   "id": "086",
+   "note": "RLM at start of LTR text (AUTO -> RTL)"
+  },
+  {
+   "line": 11,
+   "id": "087",
+   "note": "ZWSP + word joiner"
+  },
+  {
+   "line": 12,
+   "id": "088",
+   "note": "BOM / ZWNBSP at start"
+  },
+  {
+   "line": 13,
+   "id": "089",
+   "note": "SHY"
+  },
+  {
+   "line": 14,
+   "id": "090",
+   "note": "ALM start"
+  },
+  {
+   "line": 15,
+   "id": "091",
+   "note": "LRO ... PDF"
+  },
+  {
+   "line": 16,
+   "id": "092",
+   "note": "RLO ... PDF: reverses display"
+  },
+  {
+   "line": 17,
+   "id": "093",
+   "note": "LRE"
+  },
+  {
+   "line": 18,
+   "id": "094",
+   "note": "RLE"
+  },
+  {
+   "line": 19,
+   "id": "095",
+   "note": "lone RLO"
+  },
+  {
+   "line": 20,
+   "id": "096",
+   "note": "unterminated RLO"
+  },
+  {
+   "line": 21,
+   "id": "097",
+   "note": "all five embedding controls"
+  },
+  {
+   "line": 22,
+   "id": "098",
+   "note": "LRI PDI"
+  },
+  {
+   "line": 23,
+   "id": "099",
+   "note": "RLI PDI"
+  },
+  {
+   "line": 24,
+   "id": "100",
+   "note": "FSI PDI"
+  },
+  {
+   "line": 25,
+   "id": "101",
+   "note": "all isolates nested"
+  },
+  {
+   "line": 26,
+   "id": "102",
+   "note": "stray PDI"
+  },
+  {
+   "line": 27,
+   "id": "103",
+   "note": "stray PDF"
+  },
+  {
+   "line": 28,
+   "id": "104",
+   "note": "Trojan Source style (CVE-2021-42574 pattern)"
+  },
+  {
+   "line": 29,
+   "id": "105",
+   "note": "RLO filename spoof"
+  },
+  {
+   "line": 30,
+   "id": "106",
+   "note": "RLO then LRI"
+  },
+  {
+   "line": 31,
+   "id": "107",
+   "note": "nested RLE"
+  },
+  {
+   "line": 32,
+   "id": "108",
+   "note": "deep nesting then closers"
+  },
+  {
+   "line": 33,
+   "id": "109",
+   "note": "NBSP (Qt copy turns it into a space: see findings)"
+  },
+  {
+   "line": 34,
+   "id": "110",
+   "note": "NBSP in Persian"
+  },
+  {
+   "line": 35,
+   "id": "111",
+   "note": "only NBSP"
+  },
+  {
+   "line": 36,
+   "id": "112",
+   "note": "narrow NBSP"
+  }
+ ],
+ "p4": [
+  {
+   "line": 1,
+   "id": "113",
+   "note": "thin spaces in number"
+  },
+  {
+   "line": 2,
+   "id": "114",
+   "note": "ideographic space"
+  },
+  {
+   "line": 3,
+   "id": "115",
+   "note": "en/em space"
+  },
+  {
+   "line": 4,
+   "id": "116",
+   "note": "tabs"
+  },
+  {
+   "line": 5,
+   "id": "117",
+   "note": "space"
+  },
+  {
+   "line": 6,
+   "id": "118",
+   "note": "space"
+  },
+  {
+   "line": 7,
+   "id": "119",
+   "note": "space"
+  },
+  {
+   "line": 8,
+   "id": "133",
+   "note": "emoji"
+  },
+  {
+   "line": 9,
+   "id": "134",
+   "note": "emoji"
+  },
+  {
+   "line": 10,
+   "id": "135",
+   "note": "ZWJ family sequence"
+  },
+  {
+   "line": 11,
+   "id": "136",
+   "note": "regional indicator flags"
+  },
+  {
+   "line": 12,
+   "id": "137",
+   "note": "skin tone modifier"
+  },
+  {
+   "line": 13,
+   "id": "138",
+   "note": "keycap sequences"
+  },
+  {
+   "line": 14,
+   "id": "139",
+   "note": "emoji after RTL"
+  },
+  {
+   "line": 15,
+   "id": "140",
+   "note": "emoji + RLM + RLO"
+  },
+  {
+   "line": 16,
+   "id": "141",
+   "note": "astral non-emoji incl. max cp"
+  },
+  {
+   "line": 17,
+   "id": "142",
+   "note": "astral Cf (musical begin beam)"
+  },
+  {
+   "line": 18,
+   "id": "143",
+   "note": "NFC e-acute"
+  },
+  {
+   "line": 19,
+   "id": "144",
+   "note": "NFD e-acute (must stay distinct from previous)"
+  },
+  {
+   "line": 20,
+   "id": "145",
+   "note": "Arabic alef-hamza NFC"
+  },
+  {
+   "line": 21,
+   "id": "146",
+   "note": "alef + hamza above NFD"
+  },
+  {
+   "line": 22,
+   "id": "147",
+   "note": "fi ligature (NFKC would change)"
+  },
+  {
+   "line": 23,
+   "id": "148",
+   "note": "roman numeral one (NFKC would change)"
+  },
+  {
+   "line": 24,
+   "id": "149",
+   "note": "Persian yeh"
+  },
+  {
+   "line": 25,
+   "id": "150",
+   "note": "Arabic yeh (must not unify with Persian)"
+  },
+  {
+   "line": 26,
+   "id": "151",
+   "note": "Persian kaf"
+  },
+  {
+   "line": 27,
+   "id": "152",
+   "note": "Arabic kaf (must not unify with Persian)"
+  },
+  {
+   "line": 28,
+   "id": "153",
+   "note": "digit scripts (must not be converted)"
+  }
+ ],
+ "invisible_compare_ltr": [
+  {
+   "line": 1,
+   "id": "004",
+   "note": "persian"
+  },
+  {
+   "line": 2,
+   "id": "005",
+   "note": "ZWNJ in verb prefix"
+  },
+  {
+   "line": 3,
+   "id": "006",
+   "note": "ZWNJ plural"
+  },
+  {
+   "line": 4,
+   "id": "007",
+   "note": "double ZWNJ"
+  },
+  {
+   "line": 5,
+   "id": "008",
+   "note": "persian"
+  },
+  {
+   "line": 6,
+   "id": "010",
+   "note": "persian"
+  },
+  {
+   "line": 7,
+   "id": "026",
+   "note": "ALM"
+  },
+  {
+   "line": 8,
+   "id": "074",
+   "note": "isolate first (first-strong skips isolate)"
+  },
+  {
+   "line": 9,
+   "id": "075",
+   "note": "leading ZWNJ"
+  },
+  {
+   "line": 10,
+   "id": "076",
+   "note": "trailing ZWNJ"
+  },
+  {
+   "line": 11,
+   "id": "077",
+   "note": "only ZWNJ"
+  },
+  {
+   "line": 12,
+   "id": "078",
+   "note": "ZWJ between letters"
+  },
+  {
+   "line": 13,
+   "id": "079",
+   "note": "ZWJ forcing joins"
+  },
+  {
+   "line": 14,
+   "id": "080",
+   "note": "ZWNJ breaking joins"
+  },
+  {
+   "line": 15,
+   "id": "081",
+   "note": "LRM"
+  },
+  {
+   "line": 16,
+   "id": "082",
+   "note": "RLM around LTR text"
+  },
+  {
+   "line": 17,
+   "id": "083",
+   "note": "mixed marks"
+  },
+  {
+   "line": 18,
+   "id": "084",
+   "note": "RLM start, LRM end"
+  },
+  {
+   "line": 19,
+   "id": "085",
+   "note": "LRM at start of RTL text (AUTO -> LTR)"
+  },
+  {
+   "line": 20,
+   "id": "086",
+   "note": "RLM at start of LTR text (AUTO -> RTL)"
+  },
+  {
+   "line": 21,
+   "id": "087",
+   "note": "ZWSP + word joiner"
+  },
+  {
+   "line": 22,
+   "id": "088",
+   "note": "BOM / ZWNBSP at start"
+  }
+ ],
+ "invisible_compare_rtl": [
+  {
+   "line": 1,
+   "id": "004",
+   "note": "persian"
+  },
+  {
+   "line": 2,
+   "id": "005",
+   "note": "ZWNJ in verb prefix"
+  },
+  {
+   "line": 3,
+   "id": "006",
+   "note": "ZWNJ plural"
+  },
+  {
+   "line": 4,
+   "id": "007",
+   "note": "double ZWNJ"
+  },
+  {
+   "line": 5,
+   "id": "008",
+   "note": "persian"
+  },
+  {
+   "line": 6,
+   "id": "010",
+   "note": "persian"
+  },
+  {
+   "line": 7,
+   "id": "026",
+   "note": "ALM"
+  },
+  {
+   "line": 8,
+   "id": "074",
+   "note": "isolate first (first-strong skips isolate)"
+  },
+  {
+   "line": 9,
+   "id": "075",
+   "note": "leading ZWNJ"
+  },
+  {
+   "line": 10,
+   "id": "076",
+   "note": "trailing ZWNJ"
+  },
+  {
+   "line": 11,
+   "id": "077",
+   "note": "only ZWNJ"
+  },
+  {
+   "line": 12,
+   "id": "078",
+   "note": "ZWJ between letters"
+  },
+  {
+   "line": 13,
+   "id": "079",
+   "note": "ZWJ forcing joins"
+  },
+  {
+   "line": 14,
+   "id": "080",
+   "note": "ZWNJ breaking joins"
+  },
+  {
+   "line": 15,
+   "id": "081",
+   "note": "LRM"
+  },
+  {
+   "line": 16,
+   "id": "082",
+   "note": "RLM around LTR text"
+  },
+  {
+   "line": 17,
+   "id": "083",
+   "note": "mixed marks"
+  },
+  {
+   "line": 18,
+   "id": "084",
+   "note": "RLM start, LRM end"
+  },
+  {
+   "line": 19,
+   "id": "085",
+   "note": "LRM at start of RTL text (AUTO -> LTR)"
+  },
+  {
+   "line": 20,
+   "id": "086",
+   "note": "RLM at start of LTR text (AUTO -> RTL)"
+  },
+  {
+   "line": 21,
+   "id": "087",
+   "note": "ZWSP + word joiner"
+  },
+  {
+   "line": 22,
+   "id": "088",
+   "note": "BOM / ZWNBSP at start"
+  }
+ ]
+}

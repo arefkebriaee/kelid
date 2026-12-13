@@ -1,0 +1,37 @@
+{
+ "test": "idle",
+ "platform": "offscreen",
+ "redis": "7.0.15",
+ "redis_py": "8.2.0",
+ "hiredis_installed": true,
+ "load_start": [
+  3.779296875,
+  3.36669921875,
+  3.6826171875
+ ],
+ "result": {
+  "3_sessions": {
+   "secs": 60.0,
+   "avg_cpu_pct_of_one_core": 0.85,
+   "threads": 6,
+   "load_avg": 2.8671875
+  },
+  "3_sessions_with_1Hz_ui_timer": {
+   "secs": 60.0,
+   "avg_cpu_pct_of_one_core": 0.87,
+   "threads": 6,
+   "load_avg": 2.71435546875
+  },
+  "10_sessions": {
+   "secs": 60.0,
+   "avg_cpu_pct_of_one_core": 0.87,
+   "threads": 13,
+   "load_avg": 2.23095703125
+  }
+ },
+ "load_end": [
+  2.21240234375,
+  2.875,
+  3.43115234375
+ ]
+}

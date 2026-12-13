@@ -1,0 +1,220 @@
+{
+ "args": {
+  "backend": "mem",
+  "view": "flat",
+  "n": 5000000,
+  "source": "redis",
+  "redis_port": 35229,
+  "db": 0,
+  "layout": "tree",
+  "attach": "early",
+  "plain": false,
+  "scenarios": "expand,scroll,paced,refresh",
+  "slice_ms": 8.0,
+  "out": "results/offscreen_flat_mem_5M_redis_gcfreeze_full_run1.json",
+  "hold": 0
+ },
+ "platform": "offscreen",
+ "load_start": [
+  3.08251953125,
+  4.12744140625,
+  4.1513671875
+ ],
+ "rss_baseline_mb": 68.0,
+ "ingest": {
+  "seconds": 11.28,
+  "keys_per_s": 443280,
+  "first_page_ms": 126.7,
+  "insert_signals": 112,
+  "publish_max_ms": 4.9,
+  "slice_max_ms": 18.7,
+  "big_blocks_at_s_ms": [],
+  "ticks": 1048,
+  "max_block_ms": 21.4,
+  "p99_block_ms": 16.2,
+  "blocks_gt50ms": 0,
+  "blocks_gt100ms": 0,
+  "gc_passes": 1844,
+  "gc_gen2_passes": 0,
+  "gc_max_ms": 3.1,
+  "gc_gen2_max_ms": 0,
+  "keys_loaded": 5000000,
+  "expected": 5000000
+ },
+ "rss_after_ingest_mb": 731.1,
+ "rss_growth_mb": 663.1,
+ "root_rows": 490010,
+ "expand": {
+  "bulk_100k": {
+   "children": 100000,
+   "expand_ms": [
+    4.5,
+    4.6,
+    4.1,
+    4.3,
+    4.4
+   ],
+   "collapse_ms": [
+    4.1,
+    4.2,
+    4.0,
+    4.3,
+    4.1
+   ]
+  },
+  "session_big": {
+   "children": 735000,
+   "expand_ms": [
+    4.5,
+    4.3,
+    4.1,
+    4.3,
+    4.1
+   ],
+   "collapse_ms": [
+    4.3,
+    4.1,
+    4.1,
+    4.2,
+    4.1
+   ]
+  },
+  "small_folder": {
+   "children": 2,
+   "expand_ms": [
+    4.3
+   ]
+  }
+ },
+ "scroll": [
+  {
+   "label": "bulk 100k expanded, 3 rows/frame",
+   "frames": 395,
+   "rows": 589985,
+   "cost_ms_p50": 3.8,
+   "cost_ms_p99": 4.47,
+   "cost_ms_max": 4.96,
+   "fps_from_p99_cost": 223.8,
+   "fps_from_max_cost": 201.4,
+   "interval_ms_p50": 3.82,
+   "interval_ms_max": 5.0,
+   "fps_from_max_interval": 200.1
+  },
+  {
+   "label": "bulk 100k expanded, 25 rows/frame (fast flick)",
+   "frames": 295,
+   "rows": 589985,
+   "cost_ms_p50": 3.61,
+   "cost_ms_p99": 4.39,
+   "cost_ms_max": 4.75,
+   "fps_from_p99_cost": 227.8,
+   "fps_from_max_cost": 210.7,
+   "interval_ms_p50": 3.63,
+   "interval_ms_max": 4.77,
+   "fps_from_max_interval": 209.6
+  },
+  {
+   "label": "bulk 100k expanded, 2000 rows/frame (scrollbar drag)",
+   "frames": 195,
+   "rows": 589985,
+   "cost_ms_p50": 4.0,
+   "cost_ms_p99": 5.93,
+   "cost_ms_max": 6.79,
+   "fps_from_p99_cost": 168.7,
+   "fps_from_max_cost": 147.4,
+   "interval_ms_p50": 4.02,
+   "interval_ms_max": 6.82,
+   "fps_from_max_interval": 146.7
+  },
+  {
+   "label": "session folder (735,000 rows, expand 4 ms) 25 rows/frame",
+   "frames": 295,
+   "rows": 1224985,
+   "cost_ms_p50": 4.1,
+   "cost_ms_p99": 4.81,
+   "cost_ms_max": 4.87,
+   "fps_from_p99_cost": 207.8,
+   "fps_from_max_cost": 205.5,
+   "interval_ms_p50": 4.12,
+   "interval_ms_max": 4.89,
+   "fps_from_max_interval": 204.4
+  },
+  {
+   "label": "session folder 5000 rows/frame (scrollbar drag)",
+   "frames": 195,
+   "rows": 1224985,
+   "cost_ms_p50": 4.08,
+   "cost_ms_p99": 4.52,
+   "cost_ms_max": 4.58,
+   "fps_from_p99_cost": 221.1,
+   "fps_from_max_cost": 218.4,
+   "interval_ms_p50": 4.09,
+   "interval_ms_max": 4.61,
+   "fps_from_max_interval": 217.0
+  },
+  {
+   "label": "collapsed root, 3 rows/frame",
+   "frames": 295,
+   "rows": 489985,
+   "cost_ms_p50": 4.16,
+   "cost_ms_p99": 5.18,
+   "cost_ms_max": 5.68,
+   "fps_from_p99_cost": 192.9,
+   "fps_from_max_cost": 176.2,
+   "interval_ms_p50": 4.19,
+   "interval_ms_max": 5.71,
+   "fps_from_max_interval": 175.1
+  }
+ ],
+ "paced": [
+  {
+   "label": "paced 60 Hz (16.7 ms), bulk 100k expanded, 25 rows/frame",
+   "frames": 355,
+   "rows": 589985,
+   "cost_ms_p50": 4.13,
+   "cost_ms_p99": 5.14,
+   "cost_ms_max": 5.9,
+   "fps_from_p99_cost": 194.7,
+   "fps_from_max_cost": 169.5,
+   "interval_ms_p50": 16.75,
+   "interval_ms_max": 16.81,
+   "fps_from_max_interval": 59.5
+  },
+  {
+   "label": "paced 60 Hz, scrollbar drag 2000 rows/frame",
+   "frames": 355,
+   "rows": 589985,
+   "cost_ms_p50": 4.49,
+   "cost_ms_p99": 5.63,
+   "cost_ms_max": 5.76,
+   "fps_from_p99_cost": 177.7,
+   "fps_from_max_cost": 173.7,
+   "interval_ms_p50": 16.75,
+   "interval_ms_max": 16.82,
+   "fps_from_max_interval": 59.5
+  }
+ ],
+ "refresh": {
+  "rescan_s": 10.65,
+  "swap_restore_ms": 8.7,
+  "peak_rss_during_rescan_mb": 1164.9,
+  "baseline_before_rescan_mb": 731.1,
+  "expanded_before": 5,
+  "expanded_restored": 5,
+  "selection_preserved": true,
+  "top_row_before": "00062423",
+  "top_row_after": "00062423",
+  "top_row_preserved": true,
+  "rescan_big_blocks_at_s_ms": [],
+  "rescan_ticks": 966,
+  "rescan_max_block_ms": 20.6,
+  "rescan_p99_block_ms": 16.4,
+  "rescan_blocks_gt50ms": 0,
+  "rescan_blocks_gt100ms": 0
+ },
+ "load_end": [
+  3.611328125,
+  4.13671875,
+  4.15478515625
+ ]
+}

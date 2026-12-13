@@ -1,0 +1,95 @@
+{
+ "test": "scan",
+ "platform": "offscreen",
+ "redis": "7.0.15",
+ "redis_py": "8.2.0",
+ "hiredis_installed": true,
+ "load_start": [
+  3.65869140625,
+  3.7861328125,
+  4.00146484375
+ ],
+ "dbsize": 1000000,
+ "result": {
+  "hiredis_installed": true,
+  "rows": [
+   {
+    "parser": "hiredis",
+    "switchinterval_ms": 5.0,
+    "COUNT": 10000,
+    "scans_of_1M": 6,
+    "keys": 6000000,
+    "seconds": 6.07,
+    "keys_per_s": 988748,
+    "ok": true,
+    "hb_max_block_ms": 29.4,
+    "hb_p99_ms": 25.1,
+    "hb_gt100": 0,
+    "frames": 373,
+    "frame_cost_p50": 9.18,
+    "frame_cost_p99": 22.13,
+    "frame_cost_max": 29.31,
+    "frame_interval_p50": 15.9,
+    "frame_interval_p99": 29.9,
+    "frame_interval_max": 31.5
+   },
+   {
+    "parser": "hiredis",
+    "switchinterval_ms": 1.0,
+    "COUNT": 10000,
+    "scans_of_1M": 6,
+    "keys": 6000000,
+    "seconds": 6.29,
+    "keys_per_s": 953952,
+    "ok": true,
+    "hb_max_block_ms": 29.5,
+    "hb_p99_ms": 23.4,
+    "hb_gt100": 0,
+    "frames": 387,
+    "frame_cost_p50": 9.15,
+    "frame_cost_p99": 21.83,
+    "frame_cost_max": 27.67,
+    "frame_interval_p50": 16.1,
+    "frame_interval_p99": 27.9,
+    "frame_interval_max": 29.9
+   },
+   {
+    "parser": "hiredis",
+    "switchinterval_ms": 0.2,
+    "COUNT": 10000,
+    "scans_of_1M": 6,
+    "keys": 6000000,
+    "seconds": 6.53,
+    "keys_per_s": 918141,
+    "ok": true,
+    "hb_max_block_ms": 24.6,
+    "hb_p99_ms": 22.0,
+    "hb_gt100": 0,
+    "frames": 404,
+    "frame_cost_p50": 8.91,
+    "frame_cost_p99": 21.44,
+    "frame_cost_max": 25.63,
+    "frame_interval_p50": 15.9,
+    "frame_interval_p99": 27.7,
+    "frame_interval_max": 28.9
+   }
+  ],
+  "baseline_no_scan": {
+   "hb_max_block_ms": 13.0,
+   "hb_p99_ms": 6.2,
+   "hb_gt100": 0,
+   "frames": 247,
+   "frame_cost_p50": 5.15,
+   "frame_cost_p99": 6.26,
+   "frame_cost_max": 9.18,
+   "frame_interval_p50": 15.9,
+   "frame_interval_p99": 17.0,
+   "frame_interval_max": 17.0
+  }
+ },
+ "load_end": [
+  4.09423828125,
+  3.875,
+  4.021484375
+ ]
+}

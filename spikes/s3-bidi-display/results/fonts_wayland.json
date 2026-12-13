@@ -1,0 +1,199 @@
+{
+ "platform": "wayland",
+ "fontconfig_families_covering_all_of_group": {
+  "arabic_letters_0621_064A": [
+   "DejaVu Sans",
+   "DejaVu Sans Mono",
+   "Noto Kufi Arabic",
+   "Noto Naskh Arabic",
+   "Noto Naskh Arabic UI",
+   "Noto Nastaliq Urdu",
+   "Noto Sans Arabic",
+   "Noto Sans Arabic UI"
+  ],
+  "persian_extra_pe_che_zhe_gaf_kaf_yeh": [
+   "DejaVu Sans",
+   "DejaVu Sans Mono",
+   "Noto Kufi Arabic",
+   "Noto Naskh Arabic",
+   "Noto Naskh Arabic UI",
+   "Noto Nastaliq Urdu",
+   "Noto Sans Arabic",
+   "Noto Sans Arabic UI"
+  ],
+  "persian_digits": [
+   "DejaVu Sans",
+   "DejaVu Sans Mono",
+   "Noto Kufi Arabic",
+   "Noto Naskh Arabic",
+   "Noto Naskh Arabic UI",
+   "Noto Nastaliq Urdu",
+   "Noto Sans Arabic",
+   "Noto Sans Arabic UI",
+   "Noto Sans Indic Siyaq Numbers"
+  ],
+  "arabic_indic_digits": [
+   "DejaVu Sans",
+   "DejaVu Sans Mono",
+   "Noto Kufi Arabic",
+   "Noto Naskh Arabic",
+   "Noto Naskh Arabic UI",
+   "Noto Nastaliq Urdu",
+   "Noto Sans Arabic",
+   "Noto Sans Arabic UI",
+   "Noto Sans Indic Siyaq Numbers",
+   "Noto Sans Syriac",
+   "Noto Sans Thaana"
+  ],
+  "harakat_064B_0652": [
+   "DejaVu Sans",
+   "DejaVu Sans Mono",
+   "Noto Kufi Arabic",
+   "Noto Naskh Arabic",
+   "Noto Naskh Arabic UI",
+   "Noto Nastaliq Urdu",
+   "Noto Sans Arabic",
+   "Noto Sans Arabic UI",
+   "Noto Sans Syriac"
+  ],
+  "arabic_punct_comma_semi_q_percent_decsep": [
+   "DejaVu Sans",
+   "DejaVu Sans Mono",
+   "Noto Kufi Arabic",
+   "Noto Naskh Arabic",
+   "Noto Naskh Arabic UI",
+   "Noto Nastaliq Urdu",
+   "Noto Sans Arabic",
+   "Noto Sans Arabic UI",
+   "Noto Sans Syriac",
+   "Noto Sans Thaana"
+  ],
+  "tatweel": [
+   "DejaVu Sans",
+   "DejaVu Sans Mono",
+   "Noto Kufi Arabic",
+   "Noto Naskh Arabic",
+   "Noto Naskh Arabic UI",
+   "Noto Nastaliq Urdu",
+   "Noto Sans Adlam",
+   "Noto Sans Adlam Unjoined",
+   "Noto Sans Arabic",
+   "Noto Sans Arabic UI",
+   "Noto Sans Hanifi Rohingya",
+   "Noto Sans Mandaic",
+   "Noto Sans Manichaean",
+   "Noto Sans Psalter Pahlavi",
+   "Noto Sans Sogdian",
+   "Noto Sans Syriac"
+  ],
+  "urdu_extra": [
+   "Noto Kufi Arabic",
+   "Noto Naskh Arabic",
+   "Noto Naskh Arabic UI",
+   "Noto Nastaliq Urdu",
+   "Noto Sans Arabic",
+   "Noto Sans Arabic UI"
+  ],
+  "format_ZWNJ_ZWJ_LRM_RLM": [
+   "DejaVu Sans",
+   "DejaVu Serif",
+   "Liberation Mono",
+   "Liberation Sans",
+   "Liberation Serif",
+   "Noto Kufi Arabic",
+   "Noto Naskh Arabic",
+   "Noto Naskh Arabic UI",
+   "Noto Nastaliq Urdu",
+   "Noto Sans",
+   "Noto Sans Arabic",
+   "Noto Sans Arabic UI",
+   "Noto Sans Display",
+   "Noto Sans Hebrew",
+   "Noto Sans Mono",
+   "Noto Sans NKo",
+   "Noto Sans PhagsPa",
+   "Noto Sans Syriac",
+   "Noto Sans Thaana",
+   "Noto Serif",
+   "Noto Serif Display",
+   "Noto Serif Hebrew"
+  ],
+  "presentational_forms_B_sample": [
+   "DejaVu Sans",
+   "DejaVu Sans Mono",
+   "Noto Naskh Arabic",
+   "Noto Naskh Arabic UI",
+   "Noto Sans Arabic",
+   "Noto Sans Arabic UI"
+  ]
+ },
+ "fontconfig_families_covering_persian_arabic_core": [
+  "DejaVu Sans",
+  "DejaVu Sans Mono",
+  "Noto Kufi Arabic",
+  "Noto Naskh Arabic",
+  "Noto Naskh Arabic UI",
+  "Noto Nastaliq Urdu",
+  "Noto Sans Arabic",
+  "Noto Sans Arabic UI"
+ ],
+ "missing_core_codepoints": {
+  "DejaVu Sans Mono": [],
+  "DejaVu Sans": [],
+  "Noto Sans Arabic": [],
+  "Noto Naskh Arabic": [],
+  "Noto Kufi Arabic": []
+ },
+ "font_file_sizes_bytes": {
+  "NotoSansArabic-Regular.ttf": 244072,
+  "NotoNaskhArabic-Regular.ttf": 175792,
+  "NotoKufiArabic-Regular.ttf": 176740,
+  "NotoNaskhArabicUI-Regular.ttf": 179380,
+  "NotoSansArabicUI-Regular.ttf": 267504,
+  "DejaVuSansMono.ttf": 343140,
+  "DejaVuSans-Bold.ttf": 708920,
+  "DejaVuSansMono-BoldOblique.ttf": 254960,
+  "DejaVuSansMono-Bold.ttf": 334268,
+  "DejaVuSans.ttf": 759720,
+  "DejaVuSansMono-Oblique.ttf": 253448
+ },
+ "fallback_used": {
+  "monospace": [
+   "DejaVu Sans Mono",
+   "Noto Sans Mono"
+  ],
+  "sans-serif": [
+   "Noto Sans Arabic UI"
+  ],
+  "DejaVu Sans Mono": [
+   "DejaVu Sans Mono",
+   "Noto Sans Mono"
+  ],
+  "Noto Mono": [
+   "DejaVu Sans Mono",
+   "Noto Mono",
+   "Noto Sans Mono"
+  ],
+  "Ubuntu Mono": [
+   "DejaVu Sans Mono",
+   "Noto Sans Mono",
+   "Ubuntu Mono"
+  ]
+ },
+ "fc_match_monospace_lang_fa": [
+  "DejaVu Sans Mono:file=/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+  "DejaVu Sans Mono:file=/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
+  "DejaVu Sans Mono:file=/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Oblique.ttf",
+  "Noto Mono:file=/usr/share/fonts/truetype/noto/NotoMono-Regular.ttf",
+  "Noto Sans Mono:file=/usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf",
+  "Nimbus Mono PS:file=/usr/share/fonts/opentype/urw-base35/NimbusMonoPS-Regular.otf"
+ ],
+ "fc_match_sans_lang_fa": [
+  "Noto Sans Arabic UI:file=/usr/share/fonts/truetype/noto/NotoSansArabicUI-Regular.ttf",
+  "DejaVu Sans:file=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+  "Noto Sans:file=/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+  "Noto Sans Adlam:file=/usr/share/fonts/truetype/noto/NotoSansAdlam-Regular.ttf",
+  "Noto Sans Armenian:file=/usr/share/fonts/truetype/noto/NotoSansArmenian-Regular.ttf",
+  "Noto Sans Avestan:file=/usr/share/fonts/truetype/noto/NotoSansAvestan-Regular.ttf"
+ ]
+}

@@ -1,0 +1,205 @@
+"""Qt view for the Add/Edit server dialog. Only gets/sets widgets and forwards events."""
+from __future__ import annotations
+
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QGroupBox,
+                               QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget)
+
+from kelid.domain.profile import ENV_TAGS, RESP_MODES
+from kelid.ui.server_dialog_presenter import ServerForm
+
+
+def _repolish(w: QWidget) -> None:
+    w.style().unpolish(w)
+    w.style().polish(w)
+
+
+class ServerDialogView(QDialog):
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.presenter = None
+        self.setMinimumWidth(560)
+        self.setModal(True)
+
+        self.url = QLineEdit(placeholderText="Paste redis://user:pass@host:6379/0 or rediss://… to fill the form")
+        self.url_error = QLabel(objectName="error")
+        self.name = QLineEdit(placeholderText="e.g. Production cache")
+        self.host = QLineEdit()
+        self.port = QLineEdit()
+        self.db = QLineEdit()
+        self.username = QLineEdit(placeholderText="empty = default user")
+        self.password = QLineEdit(echoMode=QLineEdit.EchoMode.Password)
+        self.env = QComboBox()
+        self.env.addItems(ENV_TAGS)
+        self.read_only = QCheckBox("Read-only (recommended)")
+        self.color = QLineEdit(placeholderText="#RRGGBB, empty = environment color")
+        self.connect_timeout = QLineEdit()
+        self.command_timeout = QLineEdit()
+        self.resp = QComboBox()
+        self.resp.addItems(RESP_MODES)
+
+        self.tls = QCheckBox("Use TLS")
+        self.tls_ca = QLineEdit(placeholderText="CA file (empty = system trust store)")
+        self.tls_cert = QLineEdit(placeholderText="Client certificate (mutual TLS, optional)")
+        self.tls_key = QLineEdit(placeholderText="Client key (optional)")
+        self.tls_sni = QLineEdit(placeholderText="Server name override (SNI, optional)")
+        self.tls_skip = QCheckBox("Skip certificate verification (insecure)")
+        self.skip_warning = QLabel("Verification is off: the server identity is not checked.", objectName="warn")
+
+        self._fields = {
+            "name": self.name, "host": self.host, "port": self.port, "db": self.db,
+            "connect_timeout": self.connect_timeout, "command_timeout": self.command_timeout,
+            "color": self.color, "tls_cert_file": self.tls_cert,
+        }
+        self._tls_widgets: list[QWidget] = [self.tls_ca, self.tls_cert, self.tls_key, self.tls_sni, self.tls_skip]
+
+        main = QFormLayout()
+        main.addRow("URL", self.url)
+        main.addRow("", self.url_error)
+        main.addRow("Name", self.name)
+        host_row = QHBoxLayout()
+        host_row.addWidget(self.host, 3)
+        host_row.addWidget(QLabel("Port"))
+        host_row.addWidget(self.port, 1)
+        host_row.addWidget(QLabel("DB"))
+        host_row.addWidget(self.db, 1)
+        main.addRow("Host", host_row)
+        main.addRow("Username", self.username)
+        main.addRow("Password", self.password)
+        main.addRow("Environment", self.env)
+        main.addRow("", self.read_only)
+        main.addRow("Color", self.color)
+
+        tls_box = QGroupBox("TLS")
+        tls_form = QFormLayout(tls_box)
+        tls_form.addRow(self.tls)
+        tls_form.addRow("CA file", self._with_browse(self.tls_ca))
+        tls_form.addRow("Client cert", self._with_browse(self.tls_cert))
+        tls_form.addRow("Client key", self._with_browse(self.tls_key))
+        tls_form.addRow("Server name", self.tls_sni)
+        tls_form.addRow(self.tls_skip)
+        tls_form.addRow(self.skip_warning)
+
+        adv = QGroupBox("Advanced")
+        adv_form = QFormLayout(adv)
+        adv_form.addRow("Connect timeout (s)", self.connect_timeout)
+        adv_form.addRow("Command timeout (s)", self.command_timeout)
+        adv_form.addRow("Protocol (RESP)", self.resp)
+
+        self.status = QLabel(wordWrap=True)
+        self.status.setTextInteractionFlags(self.status.textInteractionFlags()
+                                            | self.status.textInteractionFlags().TextSelectableByMouse)
+        self.test_btn = QPushButton("Test connection")
+        self.save_btn = QPushButton("Save", objectName="primary")
+        self.save_btn.setDefault(True)
+        self.cancel_btn = QPushButton("Cancel")
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.test_btn)
+        buttons.addStretch(1)
+        buttons.addWidget(self.cancel_btn)
+        buttons.addWidget(self.save_btn)
+
+        root = QVBoxLayout(self)
+        root.addLayout(main)
+        root.addWidget(tls_box)
+        root.addWidget(adv)
+        root.addWidget(self.status)
+        root.addLayout(buttons)
+
+        # events -> presenter (resolved lazily so the presenter can be attached after construction)
+        self.url.textChanged.connect(lambda t: self.presenter.on_url_pasted(t))
+        self.tls.toggled.connect(lambda c: self.presenter.on_tls_toggled(c))
+        self.tls_skip.toggled.connect(lambda c: self.presenter.on_skip_verify_toggled(c))
+        self.test_btn.clicked.connect(lambda: self.presenter.on_test_clicked())
+        self.save_btn.clicked.connect(lambda: self.presenter.on_save_clicked())
+        self.cancel_btn.clicked.connect(lambda: self.presenter.on_cancel_clicked())
+        self.rejected.connect(lambda: None)
+
+    def set_presenter(self, presenter) -> None:
+        self.presenter = presenter
+
+    def _with_browse(self, edit: QLineEdit) -> QWidget:
+        btn = QPushButton("Browse…")
+        btn.clicked.connect(lambda: self._browse(edit))
+        w = QWidget()
+        lay = QHBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(edit, 1)
+        lay.addWidget(btn)
+        self._tls_widgets.append(btn)
+        return w
+
+    def _browse(self, edit: QLineEdit) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Choose file")
+        if path:
+            edit.setText(path)
+
+    # ---- view API used by the presenter -----------------------------------
+    def set_title(self, text: str) -> None:
+        self.setWindowTitle(text)
+
+    def set_form(self, f: ServerForm) -> None:
+        self.name.setText(f.name)
+        self.host.setText(f.host)
+        self.port.setText(f.port)
+        self.db.setText(f.db)
+        self.username.setText(f.username)
+        self.password.setText(f.password)
+        self.env.setCurrentText(f.env)
+        self.read_only.setChecked(f.read_only)
+        self.color.setText(f.color)
+        self.connect_timeout.setText(f.connect_timeout)
+        self.command_timeout.setText(f.command_timeout)
+        self.tls.setChecked(f.tls)
+        self.tls_ca.setText(f.tls_ca_file)
+        self.tls_cert.setText(f.tls_cert_file)
+        self.tls_key.setText(f.tls_key_file)
+        self.tls_sni.setText(f.tls_server_name)
+        self.tls_skip.setChecked(f.tls_skip_verify)
+        self.resp.setCurrentText(f.resp)
+
+    def get_form(self) -> ServerForm:
+        return ServerForm(
+            name=self.name.text(), host=self.host.text(), port=self.port.text(), db=self.db.text(),
+            username=self.username.text(), password=self.password.text(), env=self.env.currentText(),
+            read_only=self.read_only.isChecked(), color=self.color.text(),
+            connect_timeout=self.connect_timeout.text(), command_timeout=self.command_timeout.text(),
+            tls=self.tls.isChecked(), tls_ca_file=self.tls_ca.text(), tls_cert_file=self.tls_cert.text(),
+            tls_key_file=self.tls_key.text(), tls_server_name=self.tls_sni.text(),
+            tls_skip_verify=self.tls_skip.isChecked(), resp=self.resp.currentText(),
+        )
+
+    def set_password_placeholder(self, text: str) -> None:
+        self.password.setPlaceholderText(text)
+
+    def show_field_errors(self, errors: dict[str, str]) -> None:
+        for key, widget in self._fields.items():
+            widget.setProperty("invalid", key in errors)
+            widget.setToolTip(errors.get(key, ""))
+            _repolish(widget)
+
+    def show_url_error(self, message: str) -> None:
+        self.url_error.setText(message)
+
+    def clear_url(self) -> None:
+        self.url.blockSignals(True)
+        self.url.clear()
+        self.url.blockSignals(False)
+
+    def set_tls_fields_enabled(self, enabled: bool) -> None:
+        for w in self._tls_widgets:
+            w.setEnabled(enabled)
+
+    def set_skip_verify_warning_visible(self, visible: bool) -> None:
+        self.skip_warning.setVisible(visible)
+
+    def show_status(self, text: str, kind: str) -> None:
+        self.status.setObjectName({"ok": "ok", "error": "error"}.get(kind, "muted"))
+        _repolish(self.status)
+        self.status.setText(text)
+
+    def set_busy(self, busy: bool) -> None:
+        self.test_btn.setEnabled(not busy)
+        self.save_btn.setEnabled(not busy)
+
+    def close_dialog(self, accepted: bool) -> None:
+        self.accept() if accepted else self.reject()

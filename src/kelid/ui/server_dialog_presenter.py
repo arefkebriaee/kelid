@@ -1,0 +1,227 @@
+"""Presenter for the Add/Edit server dialog. Never touches widgets: it only calls view methods."""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from typing import Callable, Protocol
+
+from kelid.domain.profile import ENV_TAGS, RESP_MODES, ConnectionProfile
+from kelid.domain.url import UrlError, parse_redis_url
+from kelid.services.connection_tester import TestResult, test_connection
+from kelid.services.profile_store import ProfileStore
+from kelid.services.secret_store import SecretStore, SecretStoreError
+
+# run_async(fn, on_done): runs fn off the UI thread, calls on_done(result) on the UI thread.
+RunAsync = Callable[[Callable[[], object], Callable[[object], None]], None]
+
+
+@dataclass
+class ServerForm:
+    """Raw values as typed in the view (all strings/bools)."""
+    name: str = ""
+    host: str = "127.0.0.1"
+    port: str = "6379"
+    db: str = "0"
+    username: str = ""
+    password: str = ""
+    env: str = "local"
+    read_only: bool = True
+    color: str = ""
+    connect_timeout: str = "10"
+    command_timeout: str = "30"
+    tls: bool = False
+    tls_ca_file: str = ""
+    tls_cert_file: str = ""
+    tls_key_file: str = ""
+    tls_server_name: str = ""
+    tls_skip_verify: bool = False
+    resp: str = "auto"
+
+
+class ServerDialogView(Protocol):
+    def set_title(self, text: str) -> None: ...
+    def set_form(self, form: ServerForm) -> None: ...
+    def get_form(self) -> ServerForm: ...
+    def set_password_placeholder(self, text: str) -> None: ...
+    def show_field_errors(self, errors: dict[str, str]) -> None: ...
+    def show_url_error(self, message: str) -> None: ...
+    def clear_url(self) -> None: ...
+    def set_tls_fields_enabled(self, enabled: bool) -> None: ...
+    def set_skip_verify_warning_visible(self, visible: bool) -> None: ...
+    def show_status(self, text: str, kind: str) -> None: ...  # kind: info|ok|error
+    def set_busy(self, busy: bool) -> None: ...
+    def close_dialog(self, accepted: bool) -> None: ...
+
+
+def _num(text: str, name: str, lo: float, hi: float, errors: dict, integer=True):
+    try:
+        value = int(text) if integer else float(text)
+    except ValueError:
+        errors[name] = "Enter a number"
+        return None
+    if not lo <= value <= hi:
+        errors[name] = f"Must be between {lo:g} and {hi:g}"
+        return None
+    return value
+
+
+def validate(form: ServerForm) -> tuple[ConnectionProfile | None, dict[str, str]]:
+    errors: dict[str, str] = {}
+    if not form.name.strip():
+        errors["name"] = "Name is required"
+    if not form.host.strip():
+        errors["host"] = "Host is required"
+    port = _num(form.port, "port", 1, 65535, errors)
+    db = _num(form.db, "db", 0, 65535, errors)
+    ct = _num(form.connect_timeout, "connect_timeout", 0.1, 600, errors, integer=False)
+    mt = _num(form.command_timeout, "command_timeout", 0.1, 3600, errors, integer=False)
+    if form.env not in ENV_TAGS:
+        errors["env"] = "Unknown environment"
+    if form.resp not in RESP_MODES:
+        errors["resp"] = "Unknown protocol"
+    color = form.color.strip()
+    if color and not (len(color) == 7 and color[0] == "#" and all(c in "0123456789abcdefABCDEF" for c in color[1:])):
+        errors["color"] = "Use #RRGGBB"
+    if bool(form.tls_cert_file.strip()) != bool(form.tls_key_file.strip()):
+        errors["tls_cert_file"] = "Client certificate and key must be set together"
+    if errors:
+        return None, errors
+    return ConnectionProfile(
+        name=form.name.strip(), host=form.host.strip(), port=port, db=db,
+        username=form.username.strip(), env=form.env, read_only=form.read_only,
+        connect_timeout=ct, command_timeout=mt, color=color.upper(),
+        tls=form.tls, tls_ca_file=form.tls_ca_file.strip(), tls_cert_file=form.tls_cert_file.strip(),
+        tls_key_file=form.tls_key_file.strip(), tls_server_name=form.tls_server_name.strip(),
+        tls_skip_verify=form.tls and form.tls_skip_verify, resp=form.resp,
+    ), errors
+
+
+def form_from_profile(p: ConnectionProfile) -> ServerForm:
+    return ServerForm(
+        name=p.name, host=p.host, port=str(p.port), db=str(p.db), username=p.username,
+        password="", env=p.env, read_only=p.read_only, color=p.color,
+        connect_timeout=f"{p.connect_timeout:g}", command_timeout=f"{p.command_timeout:g}",
+        tls=p.tls, tls_ca_file=p.tls_ca_file, tls_cert_file=p.tls_cert_file,
+        tls_key_file=p.tls_key_file, tls_server_name=p.tls_server_name,
+        tls_skip_verify=p.tls_skip_verify, resp=p.resp,
+    )
+
+
+class ServerDialogPresenter:
+    def __init__(self, view: ServerDialogView, store: ProfileStore, secrets: SecretStore,
+                 run_async: RunAsync, profile: ConnectionProfile | None = None,
+                 on_saved: Callable[[ConnectionProfile], None] | None = None,
+                 tester: Callable[[ConnectionProfile, str | None], TestResult] = test_connection):
+        self._view = view
+        self._store = store
+        self._secrets = secrets
+        self._run_async = run_async
+        self._editing = profile
+        self._on_saved = on_saved
+        self._tester = tester
+        self._busy = False
+
+    # ---- events from the view -------------------------------------------------
+    def on_opened(self) -> None:
+        v = self._view
+        if self._editing is None:
+            v.set_title("Add server")
+            form = ServerForm()
+        else:
+            v.set_title(f"Edit server: {self._editing.name}")
+            form = form_from_profile(self._editing)
+            if self._editing.has_password:
+                v.set_password_placeholder("Saved in keychain. Leave empty to keep it")
+        v.set_form(form)
+        self._sync_tls(form)
+
+    def on_tls_toggled(self, enabled: bool) -> None:
+        self._sync_tls(replace(self._view.get_form(), tls=enabled))
+
+    def on_skip_verify_toggled(self, checked: bool) -> None:
+        self._view.set_skip_verify_warning_visible(checked)
+
+    def on_url_pasted(self, text: str) -> None:
+        if not text.strip():
+            self._view.show_url_error("")
+            return
+        try:
+            parsed = parse_redis_url(text)
+        except UrlError as exc:
+            self._view.show_url_error(str(exc))
+            return
+        form = replace(self._view.get_form(), host=parsed.host, port=str(parsed.port),
+                       db=str(parsed.db), username=parsed.username, password=parsed.password,
+                       tls=parsed.tls)
+        self._view.show_url_error("")
+        self._view.set_form(form)
+        self._view.clear_url()
+        self._sync_tls(form)
+
+    def on_test_clicked(self) -> None:
+        if self._busy:
+            return
+        form = self._view.get_form()
+        profile, errors = validate(form)
+        self._view.show_field_errors(errors)
+        if profile is None:
+            self._view.show_status("Fix the highlighted fields first", "error")
+            return
+        password = form.password or self._stored_password()
+        self._set_busy(True)
+        self._view.show_status("Testing connection…", "info")
+        self._run_async(lambda: self._tester(profile, password), self._on_test_done)
+
+    def on_save_clicked(self) -> None:
+        if self._busy:
+            return
+        form = self._view.get_form()
+        profile, errors = validate(form)
+        self._view.show_field_errors(errors)
+        if profile is None:
+            self._view.show_status("Fix the highlighted fields first", "error")
+            return
+        if self._editing is not None:
+            profile.id = self._editing.id
+            profile.has_password = self._editing.has_password
+        try:
+            if form.password:
+                self._secrets.set(profile.id, form.password)
+                profile.has_password = True
+            self._store.upsert(profile)
+        except SecretStoreError as exc:
+            self._view.show_status(str(exc), "error")
+            return
+        except OSError as exc:
+            self._view.show_status(f"Could not save the server: {exc}", "error")
+            return
+        if self._on_saved:
+            self._on_saved(profile)
+        self._view.close_dialog(True)
+
+    def on_cancel_clicked(self) -> None:
+        self._view.close_dialog(False)
+
+    # ---- internals ------------------------------------------------------------
+    def _on_test_done(self, result: object) -> None:
+        self._set_busy(False)
+        if isinstance(result, TestResult):
+            text = result.summary + (f"\nServer said: {result.detail}" if result.detail else "")
+            self._view.show_status(text, "ok" if result.ok else "error")
+        else:  # the worker raised
+            self._view.show_status(f"Test failed unexpectedly: {result}", "error")
+
+    def _set_busy(self, busy: bool) -> None:
+        self._busy = busy
+        self._view.set_busy(busy)
+
+    def _sync_tls(self, form: ServerForm) -> None:
+        self._view.set_tls_fields_enabled(form.tls)
+        self._view.set_skip_verify_warning_visible(form.tls and form.tls_skip_verify)
+
+    def _stored_password(self) -> str | None:
+        if self._editing is not None and self._editing.has_password:
+            try:
+                return self._secrets.get(self._editing.id)
+            except SecretStoreError:
+                return None
+        return None

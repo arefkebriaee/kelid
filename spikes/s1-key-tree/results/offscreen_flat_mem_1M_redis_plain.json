@@ -1,0 +1,132 @@
+{
+ "args": {
+  "backend": "mem",
+  "view": "flat",
+  "n": 1000000,
+  "source": "redis",
+  "redis_port": 35229,
+  "db": 1,
+  "layout": "tree",
+  "attach": "early",
+  "plain": true,
+  "scenarios": "scroll",
+  "slice_ms": 8.0,
+  "out": "results/offscreen_flat_mem_1M_redis_plain.json",
+  "hold": 0
+ },
+ "platform": "offscreen",
+ "load_start": [
+  3.82861328125,
+  4.5478515625,
+  4.27392578125
+ ],
+ "rss_baseline_mb": 67.1,
+ "ingest": {
+  "seconds": 2.21,
+  "keys_per_s": 452539,
+  "first_page_ms": 130.6,
+  "insert_signals": 21,
+  "publish_max_ms": 4.5,
+  "slice_max_ms": 40.8,
+  "big_blocks_at_s_ms": [],
+  "ticks": 267,
+  "max_block_ms": 42.5,
+  "p99_block_ms": 21.1,
+  "blocks_gt50ms": 0,
+  "blocks_gt100ms": 0,
+  "gc_passes": 410,
+  "gc_gen2_passes": 3,
+  "gc_max_ms": 38.1,
+  "gc_gen2_max_ms": 38.1,
+  "keys_loaded": 1000000,
+  "expected": 1000000
+ },
+ "rss_after_ingest_mb": 231.3,
+ "rss_growth_mb": 164.1,
+ "root_rows": 90010,
+ "scroll": [
+  {
+   "label": "bulk 100k expanded, 3 rows/frame",
+   "frames": 395,
+   "rows": 189985,
+   "cost_ms_p50": 1.68,
+   "cost_ms_p99": 2.01,
+   "cost_ms_max": 2.43,
+   "fps_from_p99_cost": 496.6,
+   "fps_from_max_cost": 411.1,
+   "interval_ms_p50": 1.69,
+   "interval_ms_max": 2.46,
+   "fps_from_max_interval": 407.1
+  },
+  {
+   "label": "bulk 100k expanded, 25 rows/frame (fast flick)",
+   "frames": 295,
+   "rows": 189985,
+   "cost_ms_p50": 1.61,
+   "cost_ms_p99": 2.13,
+   "cost_ms_max": 2.36,
+   "fps_from_p99_cost": 469.3,
+   "fps_from_max_cost": 424.3,
+   "interval_ms_p50": 1.62,
+   "interval_ms_max": 2.39,
+   "fps_from_max_interval": 418.2
+  },
+  {
+   "label": "bulk 100k expanded, 2000 rows/frame (scrollbar drag)",
+   "frames": 195,
+   "rows": 189985,
+   "cost_ms_p50": 1.88,
+   "cost_ms_p99": 2.71,
+   "cost_ms_max": 2.76,
+   "fps_from_p99_cost": 368.8,
+   "fps_from_max_cost": 363.0,
+   "interval_ms_p50": 1.91,
+   "interval_ms_max": 2.78,
+   "fps_from_max_interval": 359.8
+  },
+  {
+   "label": "session folder (135,000 rows, expand 3 ms) 25 rows/frame",
+   "frames": 295,
+   "rows": 224985,
+   "cost_ms_p50": 2.22,
+   "cost_ms_p99": 2.77,
+   "cost_ms_max": 2.91,
+   "fps_from_p99_cost": 361.6,
+   "fps_from_max_cost": 344.1,
+   "interval_ms_p50": 2.24,
+   "interval_ms_max": 2.94,
+   "fps_from_max_interval": 339.7
+  },
+  {
+   "label": "session folder 5000 rows/frame (scrollbar drag)",
+   "frames": 195,
+   "rows": 224985,
+   "cost_ms_p50": 2.2,
+   "cost_ms_p99": 3.04,
+   "cost_ms_max": 3.28,
+   "fps_from_p99_cost": 328.6,
+   "fps_from_max_cost": 305.0,
+   "interval_ms_p50": 2.21,
+   "interval_ms_max": 3.31,
+   "fps_from_max_interval": 302.4
+  },
+  {
+   "label": "collapsed root, 3 rows/frame",
+   "frames": 295,
+   "rows": 89985,
+   "cost_ms_p50": 2.27,
+   "cost_ms_p99": 3.07,
+   "cost_ms_max": 3.24,
+   "fps_from_p99_cost": 326.2,
+   "fps_from_max_cost": 308.8,
+   "interval_ms_p50": 2.29,
+   "interval_ms_max": 3.27,
+   "fps_from_max_interval": 306.2
+  }
+ ],
+ "load_end": [
+  3.8427734375,
+  4.53857421875,
+  4.27197265625
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "checked": 120,
+ "mismatches": [
+  [
+   "018",
+   "harakat (combining marks)"
+  ],
+  [
+   "024",
+   "Arabic-Indic digits"
+  ],
+  [
+   "116",
+   "tabs"
+  ]
+ ]
+}

@@ -1,0 +1,93 @@
+{
+ "args": {
+  "backend": "mem",
+  "view": "flat",
+  "n": 5000000,
+  "source": "redis",
+  "redis_port": 35229,
+  "db": 0,
+  "layout": "flat",
+  "attach": "early",
+  "plain": false,
+  "scenarios": "scroll",
+  "slice_ms": 8.0,
+  "out": "results/offscreen_flatlayout_flat_mem_5000000.json",
+  "hold": 0
+ },
+ "platform": "offscreen",
+ "load_start": [
+  3.2392578125,
+  4.50927734375,
+  4.25341796875
+ ],
+ "rss_baseline_mb": 67.9,
+ "ingest": {
+  "seconds": 3.92,
+  "keys_per_s": 1276503,
+  "first_page_ms": 123.6,
+  "insert_signals": 38,
+  "publish_max_ms": 0.1,
+  "slice_max_ms": 13.0,
+  "big_blocks_at_s_ms": [],
+  "ticks": 647,
+  "max_block_ms": 18.3,
+  "p99_block_ms": 14.5,
+  "blocks_gt50ms": 0,
+  "blocks_gt100ms": 0,
+  "gc_passes": 49,
+  "gc_gen2_passes": 0,
+  "gc_max_ms": 1.9,
+  "gc_gen2_max_ms": 0,
+  "keys_loaded": 5000000,
+  "expected": 5000000
+ },
+ "rss_after_ingest_mb": 327.2,
+ "rss_growth_mb": 259.3,
+ "root_rows": 5000000,
+ "scroll": [
+  {
+   "label": "flat 5,000,000 rows, 3 rows/frame",
+   "frames": 395,
+   "rows": 4999975,
+   "cost_ms_p50": 3.9,
+   "cost_ms_p99": 4.28,
+   "cost_ms_max": 4.56,
+   "fps_from_p99_cost": 233.9,
+   "fps_from_max_cost": 219.2,
+   "interval_ms_p50": 3.91,
+   "interval_ms_max": 4.59,
+   "fps_from_max_interval": 217.9
+  },
+  {
+   "label": "flat, 25 rows/frame",
+   "frames": 295,
+   "rows": 4999975,
+   "cost_ms_p50": 3.9,
+   "cost_ms_p99": 4.56,
+   "cost_ms_max": 4.81,
+   "fps_from_p99_cost": 219.2,
+   "fps_from_max_cost": 208.1,
+   "interval_ms_p50": 3.92,
+   "interval_ms_max": 4.83,
+   "fps_from_max_interval": 207.1
+  },
+  {
+   "label": "flat, scrollbar drag (n/50 rows/frame)",
+   "frames": 195,
+   "rows": 4999975,
+   "cost_ms_p50": 3.82,
+   "cost_ms_p99": 4.46,
+   "cost_ms_max": 4.53,
+   "fps_from_p99_cost": 224.3,
+   "fps_from_max_cost": 220.9,
+   "interval_ms_p50": 3.84,
+   "interval_ms_max": 4.55,
+   "fps_from_max_interval": 219.7
+  }
+ ],
+ "load_end": [
+  3.46044921875,
+  4.5341796875,
+  4.26318359375
+ ]
+}

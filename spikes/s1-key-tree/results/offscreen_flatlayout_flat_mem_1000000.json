@@ -1,0 +1,93 @@
+{
+ "args": {
+  "backend": "mem",
+  "view": "flat",
+  "n": 1000000,
+  "source": "redis",
+  "redis_port": 35229,
+  "db": 1,
+  "layout": "flat",
+  "attach": "early",
+  "plain": false,
+  "scenarios": "scroll",
+  "slice_ms": 8.0,
+  "out": "results/offscreen_flatlayout_flat_mem_1000000.json",
+  "hold": 0
+ },
+ "platform": "offscreen",
+ "load_start": [
+  2.61083984375,
+  2.8916015625,
+  3.41015625
+ ],
+ "rss_baseline_mb": 68.0,
+ "ingest": {
+  "seconds": 0.77,
+  "keys_per_s": 1305265,
+  "first_page_ms": 119.4,
+  "insert_signals": 7,
+  "publish_max_ms": 0.1,
+  "slice_max_ms": 16.0,
+  "big_blocks_at_s_ms": [],
+  "ticks": 171,
+  "max_block_ms": 25.8,
+  "p99_block_ms": 18.6,
+  "blocks_gt50ms": 0,
+  "blocks_gt100ms": 0,
+  "gc_passes": 49,
+  "gc_gen2_passes": 0,
+  "gc_max_ms": 1.6,
+  "gc_gen2_max_ms": 0,
+  "keys_loaded": 1000000,
+  "expected": 1000000
+ },
+ "rss_after_ingest_mb": 161.1,
+ "rss_growth_mb": 93.2,
+ "root_rows": 1000000,
+ "scroll": [
+  {
+   "label": "flat 1,000,000 rows, 3 rows/frame",
+   "frames": 395,
+   "rows": 999975,
+   "cost_ms_p50": 3.97,
+   "cost_ms_p99": 4.81,
+   "cost_ms_max": 7.94,
+   "fps_from_p99_cost": 207.9,
+   "fps_from_max_cost": 125.9,
+   "interval_ms_p50": 3.98,
+   "interval_ms_max": 7.97,
+   "fps_from_max_interval": 125.5
+  },
+  {
+   "label": "flat, 25 rows/frame",
+   "frames": 295,
+   "rows": 999975,
+   "cost_ms_p50": 3.95,
+   "cost_ms_p99": 4.67,
+   "cost_ms_max": 5.1,
+   "fps_from_p99_cost": 214.4,
+   "fps_from_max_cost": 195.9,
+   "interval_ms_p50": 3.97,
+   "interval_ms_max": 5.13,
+   "fps_from_max_interval": 194.9
+  },
+  {
+   "label": "flat, scrollbar drag (n/50 rows/frame)",
+   "frames": 195,
+   "rows": 999975,
+   "cost_ms_p50": 3.91,
+   "cost_ms_p99": 4.55,
+   "cost_ms_max": 5.6,
+   "fps_from_p99_cost": 220.0,
+   "fps_from_max_cost": 178.7,
+   "interval_ms_p50": 3.92,
+   "interval_ms_max": 5.62,
+   "fps_from_max_interval": 177.8
+  }
+ ],
+ "load_end": [
+  2.5615234375,
+  2.87646484375,
+  3.40234375
+ ]
+}

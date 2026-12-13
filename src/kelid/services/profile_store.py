@@ -1,0 +1,50 @@
+"""JSON profile storage. No secrets are written here."""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from pathlib import Path
+
+from kelid.domain.profile import ConnectionProfile
+
+
+def default_path() -> Path:
+    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(base) / "kelid" / "profiles.json"
+
+
+class ProfileStore:
+    def __init__(self, path: Path | None = None):
+        self.path = path or default_path()
+
+    def load(self) -> list[ConnectionProfile]:
+        if not self.path.exists():
+            return []
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        return [ConnectionProfile.from_dict(d) for d in data.get("profiles", [])]
+
+    def save_all(self, profiles: list[ConnectionProfile]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"version": 1, "profiles": [p.to_dict() for p in profiles]}
+        fd, tmp = tempfile.mkstemp(dir=self.path.parent, suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, indent=2)
+            os.replace(tmp, self.path)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+
+    def upsert(self, profile: ConnectionProfile) -> None:
+        items = self.load()
+        for i, p in enumerate(items):
+            if p.id == profile.id:
+                items[i] = profile
+                break
+        else:
+            items.append(profile)
+        self.save_all(items)
+
+    def remove(self, profile_id: str) -> None:
+        self.save_all([p for p in self.load() if p.id != profile_id])

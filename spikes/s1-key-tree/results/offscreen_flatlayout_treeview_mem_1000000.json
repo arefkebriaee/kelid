@@ -1,0 +1,94 @@
+{
+ "args": {
+  "backend": "mem",
+  "view": "tree",
+  "n": 1000000,
+  "source": "redis",
+  "redis_port": 35229,
+  "db": 1,
+  "layout": "flat",
+  "attach": "late",
+  "plain": false,
+  "scenarios": "scroll",
+  "slice_ms": 8.0,
+  "out": "results/offscreen_flatlayout_treeview_mem_1000000.json",
+  "hold": 0
+ },
+ "platform": "offscreen",
+ "load_start": [
+  3.3515625,
+  4.615234375,
+  4.2822265625
+ ],
+ "rss_baseline_mb": 67.6,
+ "ingest": {
+  "seconds": 0.75,
+  "keys_per_s": 1334645,
+  "first_page_ms": 124.5,
+  "insert_signals": 0,
+  "publish_max_ms": 0.0,
+  "slice_max_ms": 12.5,
+  "big_blocks_at_s_ms": [],
+  "ticks": 180,
+  "max_block_ms": 14.0,
+  "p99_block_ms": 12.3,
+  "blocks_gt50ms": 0,
+  "blocks_gt100ms": 0,
+  "gc_passes": 50,
+  "gc_gen2_passes": 0,
+  "gc_max_ms": 1.5,
+  "gc_gen2_max_ms": 0,
+  "keys_loaded": 1000000,
+  "expected": 1000000
+ },
+ "late_attach_block_ms": 9830.7,
+ "rss_after_ingest_mb": 201.0,
+ "rss_growth_mb": 133.3,
+ "root_rows": 1000000,
+ "scroll": [
+  {
+   "label": "flat 1,000,000 rows, 3 rows/frame",
+   "frames": 395,
+   "rows": 999975,
+   "cost_ms_p50": 4.88,
+   "cost_ms_p99": 6.2,
+   "cost_ms_max": 9.77,
+   "fps_from_p99_cost": 161.2,
+   "fps_from_max_cost": 102.4,
+   "interval_ms_p50": 4.91,
+   "interval_ms_max": 9.79,
+   "fps_from_max_interval": 102.1
+  },
+  {
+   "label": "flat, 25 rows/frame",
+   "frames": 295,
+   "rows": 999975,
+   "cost_ms_p50": 4.87,
+   "cost_ms_p99": 6.09,
+   "cost_ms_max": 7.43,
+   "fps_from_p99_cost": 164.3,
+   "fps_from_max_cost": 134.6,
+   "interval_ms_p50": 4.89,
+   "interval_ms_max": 7.45,
+   "fps_from_max_interval": 134.1
+  },
+  {
+   "label": "flat, scrollbar drag (n/50 rows/frame)",
+   "frames": 195,
+   "rows": 999975,
+   "cost_ms_p50": 5.02,
+   "cost_ms_p99": 7.42,
+   "cost_ms_max": 7.64,
+   "fps_from_p99_cost": 134.8,
+   "fps_from_max_cost": 131.0,
+   "interval_ms_p50": 5.04,
+   "interval_ms_max": 7.44,
+   "fps_from_max_interval": 134.4
+  }
+ ],
+ "load_end": [
+  3.34716796875,
+  4.5517578125,
+  4.265625
+ ]
+}

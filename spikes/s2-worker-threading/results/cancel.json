@@ -1,0 +1,58 @@
+{
+ "test": "cancel",
+ "platform": "offscreen",
+ "redis": "7.0.15",
+ "redis_py": "8.2.0",
+ "hiredis_installed": true,
+ "load_start": [
+  3.22802734375,
+  3.63525390625,
+  3.921875
+ ],
+ "dbsize": 1000000,
+ "result": {
+  "rows": [
+   {
+    "COUNT": 1000,
+    "reps": 20,
+    "worker_return_ms_p50": 0.2,
+    "worker_return_ms_max": 0.6,
+    "commands_after_cancel": 0,
+    "max_cmd_lag_ms": -0.0
+   },
+   {
+    "COUNT": 10000,
+    "reps": 20,
+    "worker_return_ms_p50": 2.7,
+    "worker_return_ms_max": 6.8,
+    "commands_after_cancel": 0,
+    "max_cmd_lag_ms": -0.1
+   },
+   {
+    "COUNT": 100000,
+    "reps": 20,
+    "worker_return_ms_p50": 23.4,
+    "worker_return_ms_max": 50.5,
+    "commands_after_cancel": 0,
+    "max_cmd_lag_ms": -1.2
+   }
+  ],
+  "ui": {
+   "hb_max_block_ms": 15.2,
+   "hb_p99_ms": 8.9,
+   "hb_gt100": 0,
+   "frames": 1137,
+   "frame_cost_p50": 6.15,
+   "frame_cost_p99": 9.9,
+   "frame_cost_max": 12.63,
+   "frame_interval_p50": 16.0,
+   "frame_interval_p99": 17.0,
+   "frame_interval_max": 18.3
+  }
+ },
+ "load_end": [
+  3.75927734375,
+  3.74169921875,
+  3.95068359375
+ ]
+}

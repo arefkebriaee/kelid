@@ -1,0 +1,80 @@
+{
+ "args": {
+  "backend": "mem",
+  "view": "flat",
+  "n": 1000000,
+  "source": "redis",
+  "redis_port": 35229,
+  "db": 1,
+  "layout": "tree",
+  "attach": "early",
+  "plain": false,
+  "scenarios": "paced",
+  "slice_ms": 8.0,
+  "out": "results/offscreen_flat_mem_1M_redis_paced.json",
+  "hold": 0
+ },
+ "platform": "offscreen",
+ "load_start": [
+  3.6767578125,
+  4.38623046875,
+  4.23291015625
+ ],
+ "rss_baseline_mb": 68.0,
+ "ingest": {
+  "seconds": 2.19,
+  "keys_per_s": 456162,
+  "first_page_ms": 127.7,
+  "insert_signals": 21,
+  "publish_max_ms": 3.9,
+  "slice_max_ms": 17.4,
+  "big_blocks_at_s_ms": [],
+  "ticks": 260,
+  "max_block_ms": 17.8,
+  "p99_block_ms": 17.1,
+  "blocks_gt50ms": 0,
+  "blocks_gt100ms": 0,
+  "gc_passes": 400,
+  "gc_gen2_passes": 0,
+  "gc_max_ms": 2.3,
+  "gc_gen2_max_ms": 0,
+  "keys_loaded": 1000000,
+  "expected": 1000000
+ },
+ "rss_after_ingest_mb": 229.4,
+ "rss_growth_mb": 161.4,
+ "root_rows": 90010,
+ "paced": [
+  {
+   "label": "paced 60 Hz (16.7 ms), bulk 100k expanded, 25 rows/frame",
+   "frames": 355,
+   "rows": 189985,
+   "cost_ms_p50": 4.17,
+   "cost_ms_p99": 5.16,
+   "cost_ms_max": 5.73,
+   "fps_from_p99_cost": 193.9,
+   "fps_from_max_cost": 174.4,
+   "interval_ms_p50": 16.75,
+   "interval_ms_max": 16.82,
+   "fps_from_max_interval": 59.5
+  },
+  {
+   "label": "paced 60 Hz, scrollbar drag 2000 rows/frame",
+   "frames": 355,
+   "rows": 189985,
+   "cost_ms_p50": 4.47,
+   "cost_ms_p99": 5.42,
+   "cost_ms_max": 6.23,
+   "fps_from_p99_cost": 184.6,
+   "fps_from_max_cost": 160.6,
+   "interval_ms_p50": 16.75,
+   "interval_ms_max": 16.8,
+   "fps_from_max_interval": 59.5
+  }
+ ],
+ "load_end": [
+  3.6015625,
+  4.333984375,
+  4.2177734375
+ ]
+}

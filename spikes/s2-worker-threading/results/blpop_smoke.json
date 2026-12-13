@@ -1,0 +1,52 @@
+{
+ "test": "blpop",
+ "platform": "offscreen",
+ "redis": "7.0.15",
+ "redis_py": "8.2.0",
+ "hiredis_installed": true,
+ "load_start": [
+  3.19921875,
+  3.95947265625,
+  4.0966796875
+ ],
+ "result": {
+  "A_pool_disconnect": {
+   "reps": 20,
+   "abort_latency_ms_p50": 0.12,
+   "abort_latency_ms_max": 0.16,
+   "hung": 0,
+   "exceptions": {
+    "ConnectionError": 20
+   },
+   "server_still_blocked": 0,
+   "client_reusable_after": 20
+  },
+  "B_sock_shutdown": {
+   "reps": 20,
+   "abort_latency_ms_p50": 0.12,
+   "abort_latency_ms_max": 0.2,
+   "hung": 0,
+   "exceptions": {
+    "ConnectionError": 20
+   },
+   "server_still_blocked": 0,
+   "client_reusable_after": 20
+  },
+  "C_client_unblock": {
+   "reps": 20,
+   "abort_latency_ms_p50": 0.64,
+   "abort_latency_ms_max": 0.79,
+   "hung": 0,
+   "exceptions": {
+    "ResponseError": 20
+   },
+   "server_still_blocked": 0,
+   "client_reusable_after": 20
+  }
+ },
+ "load_end": [
+  3.02294921875,
+  3.91015625,
+  4.07958984375
+ ]
+}

@@ -1,0 +1,162 @@
+{
+ "container_env": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 0.17,
+  "result": {
+   "probe_status": "no_backend",
+   "backend": "keyring.backends.fail.Keyring",
+   "detail": "not an OS keychain backend",
+   "seconds": 0.11
+  },
+  "stderr_tail": [],
+  "stdout_tail": null
+ },
+ "dbus_unset_but_runtime_dir_set": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 0.16,
+  "result": {
+   "probe_status": "no_backend",
+   "backend": "keyring.backends.fail.Keyring",
+   "detail": "not an OS keychain backend",
+   "seconds": 0.1
+  },
+  "stderr_tail": [],
+  "stdout_tail": null
+ },
+ "dbus_invalid_path": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 0.17,
+  "result": {
+   "probe_status": "no_backend",
+   "backend": "keyring.backends.fail.Keyring",
+   "detail": "not an OS keychain backend",
+   "seconds": 0.11
+  },
+  "stderr_tail": [],
+  "stdout_tail": null
+ },
+ "dbus_garbage_address": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 0.17,
+  "result": {
+   "probe_status": "no_backend",
+   "backend": "keyring.backends.fail.Keyring",
+   "detail": "not an OS keychain backend",
+   "seconds": 0.1
+  },
+  "stderr_tail": [],
+  "stdout_tail": null
+ },
+ "dbus_stale_socket": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 0.17,
+  "result": {
+   "probe_status": "no_backend",
+   "backend": "keyring.backends.fail.Keyring",
+   "detail": "not an OS keychain backend",
+   "seconds": 0.1
+  },
+  "stderr_tail": [],
+  "stdout_tail": null
+ },
+ "dbus_wedged_daemon": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 1.16,
+  "result": {
+   "probe_status": "no_backend",
+   "backend": "keyring.backends.fail.Keyring",
+   "detail": "not an OS keychain backend",
+   "seconds": 1.1
+  },
+  "stderr_tail": [],
+  "stdout_tail": null
+ },
+ "fail_backend_explicit": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 0.09,
+  "result": {
+   "probe_status": "no_backend",
+   "backend": "keyring.backends.fail.Keyring",
+   "detail": "not an OS keychain backend",
+   "seconds": 0.05
+  },
+  "stderr_tail": [],
+  "stdout_tail": null
+ },
+ "null_backend_explicit": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 0.09,
+  "result": {
+   "probe_status": "no_backend",
+   "backend": "keyring.backends.null.Keyring",
+   "detail": "not an OS keychain backend",
+   "seconds": 0.04
+  },
+  "stderr_tail": [],
+  "stdout_tail": null
+ },
+ "dbus_up_no_secret_service": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 0.14,
+  "result": {
+   "probe_status": "no_backend",
+   "backend": "keyring.backends.fail.Keyring",
+   "detail": "not an OS keychain backend",
+   "seconds": 0.09
+  },
+  "stderr_tail": [],
+  "stdout_tail": null
+ },
+ "gnome_keyring_locked_no_prompt_ui": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 0.2,
+  "result": {
+   "probe_status": "error",
+   "backend": "keyring.backends.SecretService.Keyring",
+   "detail": "InitError: Failed to create the collection: Prompt dismissed..",
+   "seconds": 0.14
+  },
+  "stderr_tail": [
+   "",
+   "(gcr-prompter:31822): Gtk-WARNING **: 14:39:32.581: cannot open display: ",
+   "dbus-daemon[31793]: [session uid=1001 pid=31793] Activated service 'org.gnome.keyring.SystemPrompter' failed: Process org.gnome.keyring.SystemPrompter exited with status 1",
+   "** Message: 14:39:32.582: couldn't initialize prompt: GDBus.Error:org.freedesktop.DBus.Error.Spawn.ChildExited: Process org.gnome.keyring.SystemPrompter exited with status 1"
+  ],
+  "stdout_tail": null
+ },
+ "gnome_keyring_unlocked_via_stdin": {
+  "outcome": "exited",
+  "rc": 0,
+  "seconds": 0.23,
+  "result": {
+   "probe_status": "available",
+   "backend": "keyring.backends.SecretService.Keyring",
+   "detail": "",
+   "seconds": 0.15
+  },
+  "stderr_tail": [],
+  "stdout_tail": null
+ },
+ "gnome_keyring_wedged_sigstop": {
+  "outcome": "exited",
+  "seconds": 7.12,
+  "stdout": [
+   "BASELINE",
+   "{\"probe_status\": \"available\", \"backend\": \"keyring.backends.SecretService.Keyring\", \"detail\": \"\", \"seconds\": 0.15}",
+   "FROZEN",
+   "{\"probe_status\": \"unresponsive\", \"backend\": \"keyring.backends.SecretService.Keyring\", \"detail\": \"no answer within 5.0s; thread left behind (daemon)\", \"seconds\": 5.0}",
+   "EXIT=0"
+  ],
+  "stderr_tail": []
+ }
+}

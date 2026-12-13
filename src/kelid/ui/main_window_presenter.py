@@ -1,0 +1,187 @@
+"""Presenter for the main window (server/database sidebar, panels, Servers menu). Never touches widgets."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable, Protocol
+
+from kelid.domain.profile import ConnectionProfile
+from kelid.services.profile_store import ProfileStore
+from kelid.services.secret_store import SecretStore, SecretStoreError
+from kelid.ui.browser_presenter import BrowserEvents, BrowserPresenter
+
+
+@dataclass
+class ServerRow:
+    id: str
+    name: str
+    subtitle: str
+    env: str
+    color: str
+    flags: str
+
+
+class MainWindowView(Protocol):
+    def set_title(self, text: str) -> None: ...
+    def show_servers(self, rows: list[ServerRow]) -> None: ...
+    def select_server(self, profile_id: str) -> None: ...
+    def set_server_actions_enabled(self, enabled: bool, can_close: bool) -> None: ...  # Open+Edit+Delete / Close
+    def show_empty_hint(self, visible: bool) -> None: ...
+    def show_panel(self, profile_id: str | None) -> None: ...      # None = the welcome page
+    def remove_panel(self, profile_id: str) -> None: ...
+    def set_server_state(self, profile_id: str, state: str, text: str) -> None: ...
+    def show_databases(self, profile_id: str, databases: list[tuple[int, int]], current: int) -> None: ...
+    def clear_databases(self, profile_id: str) -> None: ...
+    def confirm(self, title: str, text: str) -> bool: ...
+    def show_message(self, text: str) -> None: ...
+
+
+# opens the Add/Edit dialog; calls on_saved(profile) after a successful save
+DialogOpener = Callable[[ConnectionProfile | None, Callable[[ConnectionProfile], None]], None]
+# builds the panel + session for a server and returns its presenter; events = the main presenter
+BrowserOpener = Callable[[ConnectionProfile, "BrowserEvents"], "BrowserPresenter"]
+
+
+def row_from_profile(p: ConnectionProfile) -> ServerRow:
+    flags = [p.env.upper()]
+    if p.read_only:
+        flags.append("read-only")
+    if p.tls:
+        flags.append("TLS" + (" (unverified)" if p.tls_skip_verify else ""))
+    return ServerRow(p.id, p.name, f"{p.host}:{p.port}  DB {p.db}", p.env, p.effective_color(), " · ".join(flags))
+
+
+class MainWindowPresenter:
+    def __init__(self, view: MainWindowView, store: ProfileStore, secrets: SecretStore,
+                 open_dialog: DialogOpener, open_browser: BrowserOpener):
+        self._view = view
+        self._store = store
+        self._secrets = secrets
+        self._open_dialog = open_dialog
+        self._open_browser = open_browser
+        self._profiles: list[ConnectionProfile] = []
+        self._selected: str | None = None
+        self._open: dict[str, BrowserPresenter] = {}
+        self._state: dict[str, tuple[str, str]] = {}
+        self._dbs: dict[str, tuple[list[tuple[int, int]], int]] = {}
+
+    def on_opened(self) -> None:
+        self._view.set_title("Kelid")
+        try:
+            self._profiles = self._store.load()
+        except (OSError, ValueError) as exc:
+            self._profiles = []
+            self._view.show_message(f"Could not read the saved servers: {exc}")
+        self._refresh()
+
+    def on_add_server(self) -> None:
+        self._open_dialog(None, self._after_save)
+
+    def on_open_server(self) -> None:
+        p = self._current()
+        if not p:
+            return
+        if p.id not in self._open:
+            self._open[p.id] = self._open_browser(p, self)
+        self._view.show_panel(p.id)
+        self._sync_actions()
+
+    def on_close_server(self) -> None:
+        if self._selected in self._open:
+            self._close(self._selected)
+            self._view.show_panel(None)
+            self._sync_actions()
+
+    def on_database_selected(self, profile_id: str, db: int) -> None:
+        self._selected = profile_id
+        if profile_id in self._open:
+            self._view.show_panel(profile_id)
+            self._open[profile_id].on_db_changed(db)
+        self._sync_actions()
+
+    def on_window_closed(self) -> None:
+        for pid in list(self._open):
+            self._open.pop(pid).on_closed()
+
+    # ---- BrowserEvents (from each open server's presenter)
+    def on_state(self, profile_id: str, state: str, text: str) -> None:
+        if profile_id not in self._open:
+            return
+        self._state[profile_id] = (state, text)
+        if state == "failed":
+            self._dbs.pop(profile_id, None)
+        self._view.set_server_state(profile_id, state, text)
+
+    def on_databases(self, profile_id: str, databases: list[tuple[int, int]], current: int) -> None:
+        if profile_id in self._open:
+            self._dbs[profile_id] = (databases, current)
+            self._view.show_databases(profile_id, databases, current)
+
+    def on_edit_server(self) -> None:
+        p = self._current()
+        if p:
+            if p.id in self._open:
+                self._view.show_message("Changes apply the next time you open this server (Servers › Close connection first).")
+            self._open_dialog(p, self._after_save)
+
+    def on_delete_server(self) -> None:
+        p = self._current()
+        if not p:
+            return
+        if not self._view.confirm("Delete server", f'Delete "{p.name}"? Its saved password is removed too.'):
+            return
+        self._close(p.id)
+        try:
+            self._secrets.delete(p.id)
+        except SecretStoreError as exc:
+            self._view.show_message(str(exc))
+        self._store.remove(p.id)
+        self._profiles = [x for x in self._profiles if x.id != p.id]
+        self._selected = None
+        self._view.show_panel(None)
+        self._refresh()
+
+    def on_selection_changed(self, profile_id: str | None) -> None:
+        self._selected = profile_id
+        if profile_id in self._open:
+            self._view.show_panel(profile_id)
+        self._sync_actions()
+
+    # ---- internals
+    def _after_save(self, profile: ConnectionProfile) -> None:
+        for i, p in enumerate(self._profiles):
+            if p.id == profile.id:
+                self._profiles[i] = profile
+                break
+        else:
+            self._profiles.append(profile)
+        self._selected = profile.id
+        self._refresh()
+
+    def _close(self, profile_id: str) -> None:
+        pres = self._open.pop(profile_id, None)
+        if pres:
+            pres.on_closed()
+            self._view.remove_panel(profile_id)
+            self._view.clear_databases(profile_id)
+        self._state.pop(profile_id, None)
+        self._dbs.pop(profile_id, None)
+
+    def _sync_actions(self) -> None:
+        self._view.set_server_actions_enabled(self._current() is not None, self._selected in self._open)
+
+    def _current(self) -> ConnectionProfile | None:
+        return next((p for p in self._profiles if p.id == self._selected), None)
+
+    def _refresh(self) -> None:
+        self._view.show_servers([row_from_profile(p) for p in self._profiles])
+        self._view.show_empty_hint(not self._profiles)
+        if self._selected and self._current():
+            self._view.select_server(self._selected)
+        else:
+            self._selected = None
+        for pid in self._open:           # the sidebar was rebuilt: put the open servers' state back
+            if pid in self._state:
+                self._view.set_server_state(pid, *self._state[pid])
+            if pid in self._dbs:
+                self._view.show_databases(pid, *self._dbs[pid])
+        self._sync_actions()

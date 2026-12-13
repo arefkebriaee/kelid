@@ -1,0 +1,55 @@
+"""Composition root."""
+from __future__ import annotations
+
+import sys
+
+from PySide6.QtWidgets import QApplication
+
+from kelid.domain.profile import ConnectionProfile
+from kelid.services.profile_store import ProfileStore
+from kelid.services.secret_store import KeyringSecretStore
+from kelid.services.session import Session
+from kelid.ui.browser_presenter import BrowserPresenter
+from kelid.ui.browser_view import BrowserView
+from kelid.ui.main_window_presenter import MainWindowPresenter
+from kelid.ui.main_window_view import MainWindowView
+from kelid.ui.qt_async import QtAsync, QtWatch
+from kelid.ui.server_dialog_presenter import ServerDialogPresenter
+from kelid.ui.server_dialog_view import ServerDialogView
+from kelid.ui.theme import QSS
+
+
+def main() -> int:
+    app = QApplication(sys.argv)
+    app.setApplicationName("Kelid")
+    app.setStyleSheet(QSS)
+    store, secrets, run_async, watch = ProfileStore(), KeyringSecretStore(), QtAsync(), QtWatch()
+    window = MainWindowView()
+
+    def open_dialog(profile: ConnectionProfile | None, on_saved) -> None:
+        view = ServerDialogView(window)
+        presenter = ServerDialogPresenter(view, store, secrets, run_async, profile, on_saved)
+        view.set_presenter(presenter)
+        presenter.on_opened()
+        view.exec()
+
+    def open_browser(profile: ConnectionProfile, events) -> BrowserPresenter:
+        # the password is read inside the session thread: the keychain may block
+        pw = (lambda: secrets.get(profile.id)) if profile.has_password else (lambda: None)
+        session = Session(profile, pw)
+        view = BrowserView()
+        bp = BrowserPresenter(view, session, watch, profile, events)
+        view.set_presenter(bp)
+        window.add_panel(profile.id, view)
+        bp.on_opened()
+        return bp
+
+    presenter = MainWindowPresenter(window, store, secrets, open_dialog, open_browser)
+    window.set_presenter(presenter)
+    presenter.on_opened()
+    window.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

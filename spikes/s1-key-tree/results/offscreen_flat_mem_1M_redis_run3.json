@@ -1,0 +1,201 @@
+{
+ "args": {
+  "backend": "mem",
+  "view": "flat",
+  "n": 1000000,
+  "source": "redis",
+  "redis_port": 35229,
+  "db": 1,
+  "layout": "tree",
+  "attach": "early",
+  "plain": false,
+  "scenarios": "expand,scroll,refresh",
+  "slice_ms": 8.0,
+  "out": "results/offscreen_flat_mem_1M_redis_run3.json",
+  "hold": 0
+ },
+ "platform": "offscreen",
+ "load_start": [
+  6.62744140625,
+  4.73779296875,
+  3.6005859375
+ ],
+ "rss_baseline_mb": 68.0,
+ "ingest": {
+  "seconds": 2.5,
+  "keys_per_s": 400227,
+  "first_page_ms": 127.0,
+  "insert_signals": 24,
+  "publish_max_ms": 5.9,
+  "slice_max_ms": 53.1,
+  "big_blocks_at_s_ms": [],
+  "ticks": 274,
+  "max_block_ms": 49.3,
+  "p99_block_ms": 31.4,
+  "blocks_gt50ms": 0,
+  "blocks_gt100ms": 0,
+  "gc_passes": 410,
+  "gc_gen2_passes": 3,
+  "gc_max_ms": 38.3,
+  "gc_gen2_max_ms": 38.3,
+  "keys_loaded": 1000000,
+  "expected": 1000000
+ },
+ "rss_after_ingest_mb": 235.3,
+ "rss_growth_mb": 167.3,
+ "root_rows": 90010,
+ "expand": {
+  "bulk_100k": {
+   "children": 100000,
+   "expand_ms": [
+    4.6,
+    4.3,
+    4.0,
+    4.4,
+    4.6
+   ],
+   "collapse_ms": [
+    4.5,
+    4.5,
+    4.4,
+    4.9,
+    5.1
+   ]
+  },
+  "session_big": {
+   "children": 135000,
+   "expand_ms": [
+    4.9,
+    4.8,
+    4.6,
+    4.4,
+    4.5
+   ],
+   "collapse_ms": [
+    4.7,
+    4.9,
+    4.5,
+    4.4,
+    4.7
+   ]
+  },
+  "small_folder": {
+   "children": 2,
+   "expand_ms": [
+    4.7
+   ]
+  }
+ },
+ "scroll": [
+  {
+   "label": "bulk 100k expanded, 3 rows/frame",
+   "frames": 395,
+   "rows": 189985,
+   "cost_ms_p50": 4.09,
+   "cost_ms_p99": 6.34,
+   "cost_ms_max": 6.44,
+   "fps_from_p99_cost": 157.7,
+   "fps_from_max_cost": 155.2,
+   "interval_ms_p50": 4.11,
+   "interval_ms_max": 6.48,
+   "fps_from_max_interval": 154.2
+  },
+  {
+   "label": "bulk 100k expanded, 25 rows/frame (fast flick)",
+   "frames": 295,
+   "rows": 189985,
+   "cost_ms_p50": 4.03,
+   "cost_ms_p99": 5.46,
+   "cost_ms_max": 6.58,
+   "fps_from_p99_cost": 183.1,
+   "fps_from_max_cost": 151.9,
+   "interval_ms_p50": 4.05,
+   "interval_ms_max": 6.62,
+   "fps_from_max_interval": 151.0
+  },
+  {
+   "label": "bulk 100k expanded, 2000 rows/frame (scrollbar drag)",
+   "frames": 195,
+   "rows": 189985,
+   "cost_ms_p50": 4.28,
+   "cost_ms_p99": 6.15,
+   "cost_ms_max": 6.21,
+   "fps_from_p99_cost": 162.6,
+   "fps_from_max_cost": 161.0,
+   "interval_ms_p50": 4.3,
+   "interval_ms_max": 6.24,
+   "fps_from_max_interval": 160.3
+  },
+  {
+   "label": "session folder (135,000 rows, expand 5 ms) 25 rows/frame",
+   "frames": 295,
+   "rows": 224985,
+   "cost_ms_p50": 4.63,
+   "cost_ms_p99": 7.29,
+   "cost_ms_max": 8.41,
+   "fps_from_p99_cost": 137.2,
+   "fps_from_max_cost": 118.9,
+   "interval_ms_p50": 4.66,
+   "interval_ms_max": 8.45,
+   "fps_from_max_interval": 118.3
+  },
+  {
+   "label": "session folder 5000 rows/frame (scrollbar drag)",
+   "frames": 195,
+   "rows": 224985,
+   "cost_ms_p50": 4.49,
+   "cost_ms_p99": 6.65,
+   "cost_ms_max": 6.95,
+   "fps_from_p99_cost": 150.4,
+   "fps_from_max_cost": 143.9,
+   "interval_ms_p50": 4.52,
+   "interval_ms_max": 7.1,
+   "fps_from_max_interval": 140.9
+  },
+  {
+   "label": "collapsed root, 3 rows/frame",
+   "frames": 295,
+   "rows": 89985,
+   "cost_ms_p50": 4.53,
+   "cost_ms_p99": 6.55,
+   "cost_ms_max": 8.0,
+   "fps_from_p99_cost": 152.7,
+   "fps_from_max_cost": 124.9,
+   "interval_ms_p50": 4.55,
+   "interval_ms_max": 8.04,
+   "fps_from_max_interval": 124.4
+  }
+ ],
+ "refresh": {
+  "rescan_s": 2.17,
+  "swap_restore_ms": 9.4,
+  "peak_rss_during_rescan_mb": 318.1,
+  "baseline_before_rescan_mb": 235.3,
+  "expanded_before": 5,
+  "expanded_restored": 5,
+  "selection_preserved": true,
+  "top_row_before": "00062423",
+  "top_row_after": "00062423",
+  "top_row_preserved": true,
+  "rescan_big_blocks_at_s_ms": [
+   [
+    0.279,
+    50
+   ],
+   [
+    0.915,
+    66
+   ]
+  ],
+  "rescan_ticks": 189,
+  "rescan_max_block_ms": 65.9,
+  "rescan_p99_block_ms": 50.1,
+  "rescan_blocks_gt50ms": 2,
+  "rescan_blocks_gt100ms": 0
+ },
+ "load_end": [
+  6.494140625,
+  4.80029296875,
+  3.64013671875
+ ]
+}

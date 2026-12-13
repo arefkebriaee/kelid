@@ -1,0 +1,242 @@
+{
+ "args": {
+  "backend": "mem",
+  "view": "tree",
+  "n": 1000000,
+  "source": "redis",
+  "redis_port": 35229,
+  "db": 1,
+  "layout": "tree",
+  "attach": "early",
+  "plain": false,
+  "scenarios": "expand,scroll,refresh",
+  "slice_ms": 8.0,
+  "out": "results/offscreen_treeview_mem_1M_redis_run1.json",
+  "hold": 0
+ },
+ "platform": "offscreen",
+ "load_start": [
+  3.7236328125,
+  5.0712890625,
+  4.3603515625
+ ],
+ "rss_baseline_mb": 67.7,
+ "ingest": {
+  "seconds": 77.38,
+  "keys_per_s": 12923,
+  "first_page_ms": 126.3,
+  "insert_signals": 171,
+  "publish_max_ms": 1.7,
+  "slice_max_ms": 42.4,
+  "big_blocks_at_s_ms": [
+   [
+    0.279,
+    72
+   ],
+   [
+    0.418,
+    118
+   ],
+   [
+    0.526,
+    103
+   ],
+   [
+    0.634,
+    103
+   ],
+   [
+    0.728,
+    88
+   ],
+   [
+    0.825,
+    92
+   ],
+   [
+    0.91,
+    80
+   ],
+   [
+    1.001,
+    86
+   ],
+   [
+    1.096,
+    90
+   ],
+   [
+    1.198,
+    96
+   ]
+  ],
+  "ticks": 263,
+  "max_block_ms": 847.9,
+  "p99_block_ms": 843.2,
+  "blocks_gt50ms": 171,
+  "blocks_gt100ms": 164,
+  "gc_passes": 411,
+  "gc_gen2_passes": 3,
+  "gc_max_ms": 35.5,
+  "gc_gen2_max_ms": 35.5,
+  "keys_loaded": 1000000,
+  "expected": 1000000
+ },
+ "rss_after_ingest_mb": 246.9,
+ "rss_growth_mb": 179.2,
+ "root_rows": 90010,
+ "expand": {
+  "bulk_100k": {
+   "children": 100000,
+   "expand_ms": [
+    998.7,
+    1008.3,
+    1012.6,
+    993.3,
+    993.7
+   ],
+   "collapse_ms": [
+    11.1,
+    11.5,
+    11.2,
+    11.3,
+    10.9
+   ]
+  },
+  "session_big": {
+   "children": 135000,
+   "expand_ms": [
+    1342.8,
+    1343.2,
+    1345.4,
+    1328.6,
+    1331.2
+   ],
+   "collapse_ms": [
+    11.5,
+    11.7,
+    10.9,
+    10.7,
+    11.0
+   ]
+  },
+  "small_folder": {
+   "children": 2,
+   "expand_ms": [
+    5.4
+   ]
+  }
+ },
+ "scroll": [
+  {
+   "label": "bulk 100k expanded, 3 rows/frame",
+   "frames": 395,
+   "rows": 189985,
+   "cost_ms_p50": 4.93,
+   "cost_ms_p99": 5.57,
+   "cost_ms_max": 6.0,
+   "fps_from_p99_cost": 179.5,
+   "fps_from_max_cost": 166.5,
+   "interval_ms_p50": 4.96,
+   "interval_ms_max": 6.03,
+   "fps_from_max_interval": 165.8
+  },
+  {
+   "label": "bulk 100k expanded, 25 rows/frame (fast flick)",
+   "frames": 295,
+   "rows": 189985,
+   "cost_ms_p50": 4.95,
+   "cost_ms_p99": 5.67,
+   "cost_ms_max": 6.04,
+   "fps_from_p99_cost": 176.2,
+   "fps_from_max_cost": 165.5,
+   "interval_ms_p50": 4.97,
+   "interval_ms_max": 6.08,
+   "fps_from_max_interval": 164.6
+  },
+  {
+   "label": "bulk 100k expanded, 2000 rows/frame (scrollbar drag)",
+   "frames": 195,
+   "rows": 189985,
+   "cost_ms_p50": 5.05,
+   "cost_ms_p99": 6.4,
+   "cost_ms_max": 6.71,
+   "fps_from_p99_cost": 156.3,
+   "fps_from_max_cost": 148.9,
+   "interval_ms_p50": 5.07,
+   "interval_ms_max": 6.74,
+   "fps_from_max_interval": 148.4
+  },
+  {
+   "label": "session folder (135,000 rows, expand 1365 ms) 25 rows/frame",
+   "frames": 295,
+   "rows": 224985,
+   "cost_ms_p50": 5.31,
+   "cost_ms_p99": 6.03,
+   "cost_ms_max": 6.4,
+   "fps_from_p99_cost": 165.8,
+   "fps_from_max_cost": 156.1,
+   "interval_ms_p50": 5.34,
+   "interval_ms_max": 6.43,
+   "fps_from_max_interval": 155.5
+  },
+  {
+   "label": "session folder 5000 rows/frame (scrollbar drag)",
+   "frames": 195,
+   "rows": 224985,
+   "cost_ms_p50": 5.29,
+   "cost_ms_p99": 6.46,
+   "cost_ms_max": 7.18,
+   "fps_from_p99_cost": 154.7,
+   "fps_from_max_cost": 139.4,
+   "interval_ms_p50": 5.31,
+   "interval_ms_max": 7.21,
+   "fps_from_max_interval": 138.7
+  },
+  {
+   "label": "collapsed root, 3 rows/frame",
+   "frames": 295,
+   "rows": 89985,
+   "cost_ms_p50": 4.97,
+   "cost_ms_p99": 5.38,
+   "cost_ms_max": 5.94,
+   "fps_from_p99_cost": 186.0,
+   "fps_from_max_cost": 168.4,
+   "interval_ms_p50": 4.99,
+   "interval_ms_max": 5.96,
+   "fps_from_max_interval": 167.7
+  }
+ ],
+ "refresh": {
+  "rescan_s": 2.05,
+  "swap_restore_ms": 1840.8,
+  "peak_rss_during_rescan_mb": 327.9,
+  "baseline_before_rescan_mb": 256.0,
+  "expanded_before": 5,
+  "expanded_restored": 5,
+  "selection_preserved": true,
+  "top_row_before": "bulk:00062423",
+  "top_row_after": "bulk:00062423",
+  "top_row_preserved": true,
+  "rescan_big_blocks_at_s_ms": [
+   [
+    0.887,
+    56
+   ],
+   [
+    3.884,
+    1830
+   ]
+  ],
+  "rescan_ticks": 179,
+  "rescan_max_block_ms": 1830.0,
+  "rescan_p99_block_ms": 56.4,
+  "rescan_blocks_gt50ms": 2,
+  "rescan_blocks_gt100ms": 1
+ },
+ "load_end": [
+  3.46923828125,
+  4.65966796875,
+  4.294921875
+ ]
+}

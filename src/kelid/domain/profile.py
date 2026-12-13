@@ -1,0 +1,51 @@
+"""Connection profile model (FR-CONN-001). Qt-free. The password is never stored here."""
+from __future__ import annotations
+
+import uuid
+from dataclasses import asdict, dataclass, field, fields
+from typing import Any
+
+ENV_TAGS = ("prod", "stage", "dev", "local", "other")
+# design-system env colors (03-design-system.md): prod red, stage amber, dev green
+ENV_COLORS = {
+    "prod": "#B42318",
+    "stage": "#8A4B00",
+    "dev": "#116B3A",
+    "local": "#4B5262",
+    "other": "#4338CA",
+}
+RESP_MODES = ("auto", "2", "3")
+
+
+@dataclass
+class ConnectionProfile:
+    name: str
+    host: str = "127.0.0.1"
+    port: int = 6379
+    db: int = 0
+    username: str = ""
+    env: str = "local"
+    read_only: bool = True
+    connect_timeout: float = 10.0
+    command_timeout: float = 30.0
+    color: str = ""  # empty = use the env color
+    tls: bool = False
+    tls_ca_file: str = ""
+    tls_cert_file: str = ""
+    tls_key_file: str = ""
+    tls_server_name: str = ""
+    tls_skip_verify: bool = False
+    resp: str = "auto"
+    has_password: bool = False
+    id: str = field(default_factory=lambda: uuid.uuid4().hex)
+
+    def effective_color(self) -> str:
+        return self.color or ENV_COLORS.get(self.env, ENV_COLORS["other"])
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "ConnectionProfile":
+        known = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in data.items() if k in known})

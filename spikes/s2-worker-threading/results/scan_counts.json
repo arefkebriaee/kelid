@@ -1,0 +1,75 @@
+{
+ "test": "scan",
+ "platform": "offscreen",
+ "redis": "7.0.15",
+ "redis_py": "8.2.0",
+ "hiredis_installed": true,
+ "load_start": [
+  3.58251953125,
+  3.79931640625,
+  4.01220703125
+ ],
+ "dbsize": 1000000,
+ "result": {
+  "hiredis_installed": true,
+  "rows": [
+   {
+    "parser": "hiredis",
+    "switchinterval_ms": 5.0,
+    "COUNT": 1000,
+    "scans_of_1M": 10,
+    "keys": 10000000,
+    "seconds": 6.42,
+    "keys_per_s": 1558845,
+    "ok": true,
+    "hb_max_block_ms": 11.3,
+    "hb_p99_ms": 7.5,
+    "hb_gt100": 0,
+    "frames": 397,
+    "frame_cost_p50": 6.37,
+    "frame_cost_p99": 11.36,
+    "frame_cost_max": 11.72,
+    "frame_interval_p50": 16.1,
+    "frame_interval_p99": 16.8,
+    "frame_interval_max": 16.9
+   },
+   {
+    "parser": "hiredis",
+    "switchinterval_ms": 5.0,
+    "COUNT": 100000,
+    "scans_of_1M": 11,
+    "keys": 11000000,
+    "seconds": 6.02,
+    "keys_per_s": 1828405,
+    "ok": true,
+    "hb_max_block_ms": 15.3,
+    "hb_p99_ms": 9.7,
+    "hb_gt100": 0,
+    "frames": 372,
+    "frame_cost_p50": 5.22,
+    "frame_cost_p99": 12.05,
+    "frame_cost_max": 14.66,
+    "frame_interval_p50": 15.9,
+    "frame_interval_p99": 17.1,
+    "frame_interval_max": 18.2
+   }
+  ],
+  "baseline_no_scan": {
+   "hb_max_block_ms": 14.2,
+   "hb_p99_ms": 5.9,
+   "hb_gt100": 0,
+   "frames": 247,
+   "frame_cost_p50": 5.05,
+   "frame_cost_p99": 5.56,
+   "frame_cost_max": 5.64,
+   "frame_interval_p50": 15.8,
+   "frame_interval_p99": 16.9,
+   "frame_interval_max": 16.9
+  }
+ },
+ "load_end": [
+  3.65869140625,
+  3.7861328125,
+  4.00146484375
+ ]
+}

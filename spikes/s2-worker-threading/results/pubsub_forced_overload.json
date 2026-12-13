@@ -1,0 +1,42 @@
+{
+ "test": "pubsub",
+ "platform": "offscreen",
+ "redis": "7.0.15",
+ "redis_py": "8.2.0",
+ "hiredis_installed": true,
+ "load_start": [
+  3.58984375,
+  3.31494140625,
+  3.671875
+ ],
+ "result": {
+  "cap": 5000,
+  "per_tick": 100,
+  "target_rate": 10000,
+  "secs": 10,
+  "published": 99999,
+  "worker_received": 99999,
+  "delivered_to_ui": 35500,
+  "dropped": 64499,
+  "accounting_ok": true,
+  "buffer_left": 0,
+  "ui_ticks": 359,
+  "max_drain_per_tick_ms": 0.02,
+  "process_cpu_pct": 49.8,
+  "hb_max_block_ms": 17.3,
+  "hb_p99_ms": 7.5,
+  "hb_gt100": 0,
+  "frames": 715,
+  "frame_cost_p50": 6.0,
+  "frame_cost_p99": 9.23,
+  "frame_cost_max": 9.92,
+  "frame_interval_p50": 15.9,
+  "frame_interval_p99": 16.9,
+  "frame_interval_max": 17.0
+ },
+ "load_end": [
+  3.779296875,
+  3.36669921875,
+  3.6826171875
+ ]
+}

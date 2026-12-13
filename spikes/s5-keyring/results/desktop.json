@@ -1,0 +1,110 @@
+{
+ "env": {
+  "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1001/bus",
+  "XDG_CURRENT_DESKTOP": "ubuntu:GNOME"
+ },
+ "backend": "keyring.backends.SecretService.Keyring",
+ "backend_priority": 5,
+ "backend_chain": [],
+ "default_collection_locked_before": false,
+ "default_collection_label": "Login",
+ "correctness": {
+  "ascii": {
+   "set": "ok",
+   "get_exact": true,
+   "delete": "ok",
+   "gone_after_delete": true
+  },
+  "persian_digits_and_letters": {
+   "set": "ok",
+   "get_exact": true,
+   "delete": "ok",
+   "gone_after_delete": true
+  },
+  "long_4096": {
+   "set": "ok",
+   "get_exact": true,
+   "delete": "ok",
+   "gone_after_delete": true
+  },
+  "empty": {
+   "set": "ok",
+   "get_exact": true,
+   "delete": "ok",
+   "gone_after_delete": true
+  },
+  "with_NUL": {
+   "set": "ok",
+   "get_exact": true,
+   "delete": "ok",
+   "gone_after_delete": true
+  },
+  "with_newline_and_quote": {
+   "set": "ok",
+   "get_exact": true,
+   "delete": "ok",
+   "gone_after_delete": true
+  },
+  "bidi_control": {
+   "set": "ok",
+   "get_exact": true,
+   "delete": "ok",
+   "gone_after_delete": true
+  }
+ },
+ "semantics": {
+  "overwrite_reads_new": true,
+  "delete_missing": "keyring.errors.PasswordDeleteError",
+  "get_missing": "None"
+ },
+ "latency_worker_thread": {
+  "cold_first_set_ms": 74.78,
+  "set_warm": {
+   "n": 40,
+   "min_ms": 28.23,
+   "median_ms": 68.31,
+   "p95_ms": 254.43,
+   "max_ms": 270.39
+  },
+  "get_warm": {
+   "n": 40,
+   "min_ms": 12.81,
+   "median_ms": 13.55,
+   "p95_ms": 17.25,
+   "max_ms": 18.96
+  },
+  "set_get_delete_cycle": {
+   "n": 40,
+   "min_ms": 49.31,
+   "median_ms": 52.79,
+   "p95_ms": 57.39,
+   "max_ms": 62.91
+  }
+ },
+ "main_thread_tick_lag_during_worker_keyring_ms": {
+  "ticks": 1484,
+  "median": 0.065,
+  "p99": 3.157,
+  "max": 4.637
+ },
+ "parallel_4threads_x10_cycles": {
+  "unlocked": {
+   "wall_s_per_round_for_40_cycles": [
+    11.43,
+    1.99,
+    1.97
+   ],
+   "errors": []
+  },
+  "serialized_by_lock": {
+   "wall_s_per_round_for_40_cycles": [
+    16.62,
+    2.33,
+    10.17
+   ],
+   "errors": []
+  }
+ },
+ "cleanup_leftovers": [],
+ "items_remaining_for_service_kelid-spike-s5": 0
+}
