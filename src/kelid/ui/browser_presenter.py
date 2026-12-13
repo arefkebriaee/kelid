@@ -49,7 +49,7 @@ class BrowserView(Protocol):
     def commit_staging(self, sort: str, types: list[str]): ...        # -> (sorted, (added, removed) | None)
     def discard_staging(self) -> None: ...
     def show_notice(self, text: str) -> None: ...                      # a message that clears itself
-    def set_write_state(self, writing: bool, can_toggle: bool) -> None: ...   # badge + toggle button
+    def set_write_state(self, writing: bool, can_toggle: bool) -> None: ...   # badge, toggle and New key buttons
 
 
 class BrowserEvents(Protocol):
@@ -71,10 +71,12 @@ class BrowserPresenter:
     def __init__(self, view: BrowserView, session: Session, watch: Watch, profile: ConnectionProfile,
                  events: BrowserEvents | None = None, value: ValuePanelPresenter | None = None,
                  log: CommandLogPresenter | None = None, scheduler: Scheduler | None = None,
-                 clock: Callable[[], float] = time.time, confirm: ConfirmHost | None = None):
+                 clock: Callable[[], float] = time.time, confirm: ConfirmHost | None = None,
+                 editor: Callable[..., None] | None = None):
         self._view = view
         self._log = log
         self._confirm = confirm
+        self._editor = editor          # editor(key|None, loaded|None, on_done): opens the string editor / creator
         self._writing = False
         self._idle_token = 0
         self._scheduler = scheduler
@@ -114,6 +116,7 @@ class BrowserPresenter:
     def on_opened(self) -> None:
         p = self._profile
         self._view.set_write_state(False, True)
+        self._value.set_edit_host(self.on_edit_value)
         self._view.set_identity(p.name, p.env, p.effective_color(), f"{p.host}:{p.port}", p.tls and p.tls_skip_verify)
         if self._log:
             self._log.on_opened()
@@ -224,6 +227,25 @@ class BrowserPresenter:
         spec = ConfirmSpec("Enable writing", body, expected=name if prod else None, ok_label="Enable writing")
         self._confirm(spec, lambda: self._set_write(True, name if prod else None))
 
+    def on_new_key(self) -> None:
+        if self._writing and self._editor is not None:
+            self.touch_write_activity()
+            self._editor(None, None, self._editor_done)
+
+    def on_edit_value(self, key: bytes, loaded: bytes) -> None:
+        if self._writing and self._editor is not None:
+            self.touch_write_activity()
+            self._editor(key, loaded, self._editor_done)
+
+    def _editor_done(self, kind: str, key: bytes) -> None:
+        """The editor finished: 'saved' / 'reload' re-read the open value; 'created' refreshes the list and opens it."""
+        if kind == "created":
+            self._reselect = key
+            self._value.open(key)
+            self.on_refresh_clicked()
+        else:
+            self._value.reload()
+
     def touch_write_activity(self) -> None:
         """Any use of the window restarts the 15-minute idle timer of a prod session."""
         if self._writing and self._profile.env == "prod":
@@ -249,6 +271,7 @@ class BrowserPresenter:
             self._view.show_notice(str(result) or "Could not change the write mode")
             return
         self._writing = bool(result)
+        self._value.set_writable(self._writing)
         self._idle_token += 1
         self._view.set_write_state(self._writing, True)
         if self._writing and self._profile.env == "prod":

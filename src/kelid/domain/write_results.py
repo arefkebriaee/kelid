@@ -38,7 +38,27 @@ class OutcomeUnknown:
     message: str
 
 
-WriteResult = Applied | Exists | Rejected | NotSent | OutcomeUnknown
+@dataclass(frozen=True)
+class Conflict:
+    """The stored value is not the one that was loaded. Nothing was written."""
+    op_id: int
+    current: bytes
+
+
+@dataclass(frozen=True)
+class Missing:
+    """The key expired or was deleted. Nothing was written."""
+    op_id: int
+
+
+@dataclass(frozen=True)
+class WrongType:
+    """The key is not a string any more. Nothing was written."""
+    op_id: int
+    actual: str
+
+
+WriteResult = Applied | Exists | Rejected | NotSent | OutcomeUnknown | Conflict | Missing | WrongType
 
 ERROR_CODES = ("OOM", "NOPERM", "READONLY", "WRONGTYPE")
 

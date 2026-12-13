@@ -117,6 +117,13 @@ class ValuePanelView(QWidget):
         self.reload_btn.setShortcut("Shift+F5")
         self.reload_btn.setEnabled(False)
         self.reload_btn.clicked.connect(lambda: self.presenter.on_reload())
+        self.edit_btn = QPushButton("Edit")
+        self.edit_btn.setObjectName("segBtn")
+        self.edit_btn.setAccessibleName("Edit value")
+        self.edit_btn.setVisible(False)
+        self._edit_wanted = False
+        self._chrome_on = False
+        self.edit_btn.clicked.connect(lambda: self.presenter.on_edit())
         self.copy_btn = QPushButton()
         self.copy_btn.setObjectName("copyBtn")
         self.copy_btn.setText("Copy ▾")
@@ -243,6 +250,7 @@ class ValuePanelView(QWidget):
         metarow = QHBoxLayout()
         metarow.addWidget(self.meta_label, 1)
         metarow.addWidget(self.fresh)
+        metarow.addWidget(self.edit_btn)
         metarow.addWidget(self.reload_btn)
         metarow.setContentsMargins(0, 0, 0, 0)
         metarow.setSpacing(theme.GAP_S)
@@ -259,9 +267,17 @@ class ValuePanelView(QWidget):
 
     # ---- view API used by the presenter -----------------------------------------
     def _chrome(self, visible: bool) -> None:
+        self._chrome_on = visible
+        self.edit_btn.setVisible(visible and self._edit_wanted)
         for w in (self.toolbar, self.footer, self.meta_label, self.fresh, self.reload_btn, self.name_label, self.type_label):
             w.setVisible(visible)
         self.banner.setVisible(visible and bool(self.banner.text()))
+
+    def set_edit_state(self, visible: bool, enabled: bool, tip: str) -> None:
+        self._edit_wanted = visible
+        self.edit_btn.setVisible(visible and self._chrome_on)
+        self.edit_btn.setEnabled(enabled)
+        self.edit_btn.setToolTip("Edit this value (asks for confirmation before it is saved)" if enabled else tip)
 
     def set_reload_enabled(self, enabled: bool) -> None:
         self.reload_btn.setEnabled(enabled)

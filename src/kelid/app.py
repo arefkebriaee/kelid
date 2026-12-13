@@ -14,6 +14,10 @@ from kelid.ui.browser_presenter import BrowserPresenter
 from kelid.ui.browser_view import BrowserView
 from kelid.ui.command_log_presenter import CommandLogPresenter
 from kelid.ui.confirm_dialog_presenter import ConfirmDialogPresenter, ConfirmSpec
+from kelid.ui.conflict_dialog_presenter import ConflictDialogPresenter, ConflictSpec
+from kelid.ui.conflict_dialog_view import ConflictDialogView
+from kelid.ui.edit_dialog_presenter import EditDialogPresenter
+from kelid.ui.edit_dialog_view import EditDialogView
 from kelid.ui.confirm_dialog_view import ConfirmDialogView
 from kelid.ui.guide_presenter import GuidePresenter
 from kelid.ui.guide_view import GuideView
@@ -49,6 +53,15 @@ def main() -> int:
         presenter.on_opened()
         view.exec()
 
+    def ask_conflict(spec: ConflictSpec, on_choice) -> None:
+        view = ConflictDialogView(window)
+        chosen: list[str] = []
+        presenter = ConflictDialogPresenter(view, spec, lambda c: chosen.append(c))
+        view.set_presenter(presenter)
+        presenter.on_opened()
+        view.exec()
+        on_choice(chosen[0] if chosen else "cancel")        # Esc / close is a cancel
+
     def open_browser(profile: ConnectionProfile, events) -> BrowserPresenter:
         # the password is read inside the session thread: the keychain may block
         pw = (lambda: secrets.get(profile.id)) if profile.has_password else (lambda: None)
@@ -58,7 +71,15 @@ def main() -> int:
         view.value_panel.set_presenter(vp)
         lp = CommandLogPresenter(view.log_view, session.log, scheduler, profile.name)
         view.log_view.set_presenter(lp)
-        bp = BrowserPresenter(view, session, watch, profile, events, vp, lp, scheduler, confirm=ask_confirm)
+        def edit_string(key, loaded, on_done) -> None:
+            ev = EditDialogView(window)
+            ep = EditDialogPresenter(ev, session, watch, profile, ask_confirm, ask_conflict, key, loaded, on_done)
+            ev.set_presenter(ep)
+            ep.on_opened()
+            ev.exec()
+
+        bp = BrowserPresenter(view, session, watch, profile, events, vp, lp, scheduler, confirm=ask_confirm,
+                              editor=edit_string)
         view.set_presenter(bp)
         window.add_panel(profile.id, view)
         bp.on_opened()

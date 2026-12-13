@@ -13,6 +13,9 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QLabel, QLine
 from kelid.ui import theme
 from kelid.ui.browser_view import BrowserView
 from kelid.ui.command_log_view import CommandLogView
+from kelid.ui.confirm_dialog_view import ConfirmDialogView
+from kelid.ui.conflict_dialog_view import ConflictDialogView
+from kelid.ui.edit_dialog_view import EditDialogView
 from kelid.ui.guide_view import GuideView
 from kelid.ui.main_window_presenter import ServerRow
 from kelid.ui.main_window_view import MainWindowView
@@ -59,6 +62,8 @@ def _main(app):
     bv.add_keys([f"user:{i}".encode() for i in range(30)], ["hash"] * 30, [-1] * 30)
     bv.finish_keys("alpha", [])
     bv.set_stale(True, "Stale · 14:03")
+    bv.set_write_state(True, True)                 # worst case for the status bar: WRITING, New key, Disable writing
+    vp0 = bv.value_panel
     bv.log_view.set_toggle_text("Command log · 10,000")
     bv.info_label.setText("Redis 8.6.3  RESP3  ·  DB 0")
     bv.progress_label.setText("Loaded 6,664 keys of ~6,669")
@@ -71,6 +76,7 @@ def _main(app):
     vp.set_footer("2 fields", [], "Load more")
     vp.set_filter_visible(True)
     vp.set_pager(True)
+    vp.set_edit_state(True, True, "")
     w.add_panel("b", bv)
     w.show_panel("b")
     bv.log_view.set_visible(True)
@@ -98,6 +104,24 @@ def _views(app):
     c.resize(T.MIN_LOG_W, 260)
     c.set_visible(True)
     out["command_log"] = c
+    cf = ConfirmDialogView()
+    cf.set_presenter(P())
+    cf.set_content("Review", "body", ["SET k v"], "Save", False)
+    cf.set_typed_prompt('Type "x" to confirm')
+    cf.resize(*T.MIN_CONFIRM_DIALOG)
+    out["confirm"] = cf
+    cl = ConflictDialogView()
+    cl.set_presenter(P())
+    cl.set_content("k", "a", "b", "c")
+    cl.resize(*T.MIN_CONFLICT_DIALOG)
+    out["conflict"] = cl
+    ed = EditDialogView()
+    ed.set_presenter(P())
+    ed.set_title("New string key", "", True)
+    ed.set_ttl_visible(True)
+    ed.set_check_visible(True)
+    ed.resize(*T.MIN_EDIT_DIALOG)
+    out["edit"] = ed
     for v in out.values():
         v.show()
     app.processEvents()
@@ -147,6 +171,9 @@ def test_windows_have_minimum_sizes(views):
     g = views["guide"]
     assert (g.minimumWidth(), g.minimumHeight()) == T.MIN_GUIDE_DIALOG
     assert views["command_log"].minimumWidth() >= T.MIN_LOG_W
+    assert (views["confirm"].minimumWidth(), views["confirm"].minimumHeight()) == T.MIN_CONFIRM_DIALOG
+    assert (views["conflict"].minimumWidth(), views["conflict"].minimumHeight()) == T.MIN_CONFLICT_DIALOG
+    assert (views["edit"].minimumWidth(), views["edit"].minimumHeight()) == T.MIN_EDIT_DIALOG
 
 
 def test_buttons_inputs_combos_and_pills_follow_the_contract(views):

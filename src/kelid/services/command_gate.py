@@ -7,6 +7,7 @@ pinned script digests (``pinned_scripts``, empty until the write executor regist
 """
 from __future__ import annotations
 
+import hashlib
 import threading
 
 ALLOWED = frozenset({
@@ -21,7 +22,7 @@ ALLOWED = frozenset({
 WRITE_ALLOWED = frozenset({
     "SET", "HSET", "HDEL", "LPUSH", "RPUSH", "LINSERT", "LSET", "LREM", "SADD", "SREM", "ZADD", "ZREM",
     "WATCH", "UNWATCH", "MULTI", "EXEC", "DISCARD",
-    "EVALSHA",                       # only for a pinned digest, see CommandGate.check
+    "EVALSHA", "EVAL",               # only for a pinned script, see CommandGate.check
     # reads the compare-and-set path needs
     "GET", "HGET", "LINDEX", "ZSCORE",
 })
@@ -75,6 +76,9 @@ class CommandGate:
         if self._write and name in WRITE_ALLOWED:
             if name == "EVALSHA" and (len(args) < 2 or _name_exact(args[1]) not in self.pinned_scripts):
                 raise CommandNotAllowed("EVALSHA is allowed only for a pinned script")
+            if name == "EVAL" and (len(args) < 2 or not isinstance(args[1], (bytes, bytearray))
+                                   or hashlib.sha1(bytes(args[1])).hexdigest() not in self.pinned_scripts):
+                raise CommandNotAllowed("EVAL is allowed only for a pinned script")
             return
         if name in WRITE_ALLOWED:
             raise CommandNotAllowed(f"{name} is not allowed: this server is open read-only")

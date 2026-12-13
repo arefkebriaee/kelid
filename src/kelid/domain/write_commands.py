@@ -27,7 +27,20 @@ class SetString:
             raise ValueError("ttl_ms must be positive")
 
 
-WriteCommand = SetString
+@dataclass(frozen=True)
+class SaveString:
+    """Replace a string's value only if it still equals what the user loaded; the TTL is kept (FR-STR-002, -003)."""
+    key: bytes
+    loaded: bytes
+    value: bytes                    # the edited value
+    mode = "save"
+
+    def __post_init__(self):
+        if not all(isinstance(x, bytes) for x in (self.key, self.loaded, self.value)):
+            raise TypeError("key, loaded and value must be bytes")
+
+
+WriteCommand = SetString | SaveString
 
 
 @dataclass(frozen=True)
@@ -35,6 +48,7 @@ class WritePlan:
     steps: tuple[tuple[bytes, ...], ...]     # the exact commands, as sent
     summary: str                             # one line for the dialog title
     destructive: bool                        # needs the destructive-action confirmation (SAFE-006)
+    note: str = ""                           # plain-language meaning of a scripted step
 
     def lines(self) -> list[str]:
         """The commands as they will be sent, escaped and truncated for display (secrets masked)."""
@@ -54,6 +68,12 @@ def plan(cmd: WriteCommand) -> WritePlan:
             step.append(b"NX")
             return WritePlan((tuple(step),), "Create string key (fails if it exists)", False)
         return WritePlan((tuple(step),), "Overwrite string key (replaces the value and removes any TTL)", True)
+    if isinstance(cmd, SaveString):
+        from kelid.domain.scripts import SET_STRING_CAS, sha1   # the one pinned script (ADR-0020)
+        step = (b"EVALSHA", sha1(SET_STRING_CAS).encode(), b"1", cmd.key, hashlib.sha1(cmd.loaded).hexdigest().encode(), cmd.value)
+        return WritePlan((step,), "Save string value",  False,
+                         "Runs the pinned compare-and-set script: SET key <new value> KEEPTTL, only if the stored "
+                         "value is still exactly the one you loaded. The TTL is kept.")
     raise TypeError(f"no plan for {type(cmd).__name__}")
 
 

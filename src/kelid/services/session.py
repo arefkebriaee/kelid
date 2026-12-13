@@ -15,9 +15,10 @@ from typing import Callable
 from kelid.domain.profile import ConnectionProfile
 from kelid.services import command_gate
 from kelid.domain import write_results as wr
-from kelid.domain.write_commands import SetString, WriteCommand, plan as write_plan
+from kelid.domain.write_commands import SaveString, SetString, WriteCommand, plan as write_plan
 from kelid.services.audit_log import AuditSink, NullAudit, audit_line
 from kelid.services.command_log import CommandLog
+from kelid.domain import scripts
 from kelid.services.write_ledger import WriteLedger
 from kelid.services.reconnect import (BackoffPolicy, ConnectionLost, ConnState, ConnStatus, Scheduler,
                                       is_connection_loss, is_fatal)
@@ -101,7 +102,7 @@ class Session:
         self._lock = threading.Lock()
         self.info: SessionInfo | None = None
         self.log = CommandLog()
-        self.gate = command_gate.CommandGate()      # read-only until set_write_enabled (ADR-0017)
+        self.gate = command_gate.CommandGate(pinned_scripts=scripts.digests())   # read-only until set_write_enabled (ADR-0017)
         self.log.guard = self.gate
         self.ledger = WriteLedger()
         self.audit: AuditSink = audit or NullAudit()
@@ -324,7 +325,7 @@ class Session:
             with self.log.write_op(op):
                 reply = None
                 for step in steps:
-                    reply = self._exec(*step)
+                    reply = self._run_step(step)
         except command_gate.CommandNotAllowed as exc:
             return wr.NotSent(op, str(exc))
         except redis.exceptions.ResponseError as exc:
@@ -340,23 +341,56 @@ class Session:
             return wr.OutcomeUnknown(op, epoch, str(exc))
         if isinstance(cmd, SetString) and cmd.mode == "create" and reply is None:
             return wr.Exists(op)
+        if isinstance(cmd, SaveString):
+            return self._script_result(op, reply)
         return wr.Applied(op)
 
+    def _run_step(self, step: tuple):
+        """One planned command. A pinned script goes by digest first; NOSCRIPT is answered once with the body."""
+        import redis
+
+        try:
+            return self._exec(*step)
+        except redis.exceptions.NoScriptError:
+            body = scripts.body_for(bytes(step[1]).decode("ascii"))
+            if body is None:
+                raise
+            return self._exec(b"EVAL", body, *step[2:])
+
+    @staticmethod
+    def _script_result(op: int, reply) -> wr.WriteResult:
+        tag = bytes(reply[0]).decode("ascii", "replace") if reply else ""
+        if tag == "ok":
+            return wr.Applied(op)
+        if tag == "missing":
+            return wr.Missing(op)
+        if tag == "wrongtype":
+            return wr.WrongType(op, bytes(reply[1]).decode("ascii", "replace"))
+        if tag == "conflict":
+            return wr.Conflict(op, bytes(reply[1]) if reply[1] is not False else b"")
+        return wr.Rejected(op, "OTHER", f"unexpected script reply {tag!r}")
+
     def _verify(self, op_id: int) -> str:
-        """'matches_new' | 'matches_old' | 'different' (only reads from the read allow-list)."""
+        """'matches_new' | 'matches_old' | 'different' (reads from the read allow-list only)."""
         cmd = self.ledger.get(op_id)
         if cmd is None:
             raise KeyError(f"operation {op_id} is not awaiting verification")
         import redis
 
+        old = cmd.loaded if isinstance(cmd, SaveString) else None     # None: the key did not exist
         try:
             if not int(self._exec("EXISTS", cmd.key)):
-                out = "matches_old" if cmd.mode == "create" else "different"
-            elif int(self._exec("STRLEN", cmd.key)) == len(cmd.value) and \
-                    bytes(self._exec("GETRANGE", cmd.key, 0, max(len(cmd.value) - 1, 0))) == cmd.value[:max(len(cmd.value), 0)]:
-                out = "matches_new"
+                out = "matches_old" if (cmd.mode == "create") else "different"
             else:
-                out = "different"
+                n = len(cmd.value)
+                if int(self._exec("STRLEN", cmd.key)) == n and \
+                        bytes(self._exec("GETRANGE", cmd.key, 0, max(n - 1, 0))) == cmd.value:
+                    out = "matches_new"
+                elif old is not None and int(self._exec("STRLEN", cmd.key)) == len(old) and \
+                        bytes(self._exec("GETRANGE", cmd.key, 0, max(len(old) - 1, 0))) == old:
+                    out = "matches_old"
+                else:
+                    out = "different"
         except redis.exceptions.ResponseError:
             out = "different"                      # WRONGTYPE: someone put another type there
         self.ledger.resolve(op_id)

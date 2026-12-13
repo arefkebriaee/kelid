@@ -40,6 +40,14 @@ class ValuePanelView(Protocol):
     def set_clipboard(self, text: str) -> None: ...
     def set_reload_enabled(self, enabled: bool) -> None: ...
     def set_freshness(self, text: str, stale: bool, tip: str) -> None: ...      # "Read 14:02:15 · unchanged"
+    def set_edit_state(self, visible: bool, enabled: bool, tip: str) -> None: ...   # the Edit button
+
+
+def _major(version: str) -> int:
+    try:
+        return int(str(version).split(".")[0])
+    except ValueError:
+        return 99
 
 
 def _has_bidi(cell: bytes) -> bool:
@@ -56,6 +64,8 @@ class ValuePanelPresenter:
         self._watch = watch
         self._gen = 0
         self._closed = False
+        self._writable = False            # the session may write (write mode on)
+        self._edit_host = None            # edit_host(key, loaded_bytes): opens the string editor
         self._reset()
 
     def _reset(self) -> None:
@@ -112,7 +122,8 @@ class ValuePanelPresenter:
         keep = dict(typ=self._typ, mode=self._mode, enc=self._encoding, inv=self._invisible, mini=self._minify,
                     filter=self._filter)
         prev = {k: v for k, v in self.__dict__.items()
-                if k not in ("_view", "_session", "_watch", "_clock", "_gen", "_closed", "_available")}
+                if k not in ("_view", "_session", "_watch", "_clock", "_gen", "_closed", "_available",
+                             "_writable", "_edit_host")}
         prev_fp, key, was_shown = self._fp, self._key, self._shown
         self._gen += 1
         self._reset()
@@ -130,6 +141,41 @@ class ValuePanelPresenter:
     def set_available(self, available: bool) -> None:
         self._available = available
         self._view.set_reload_enabled(available and bool(self._key) and not self._busy)
+        self._update_edit()
+
+    # ---- editing (R2-B): the browser presenter says when writing is on ------------------------
+    def set_writable(self, writable: bool) -> None:
+        self._writable = writable
+        self._update_edit()
+
+    def set_edit_host(self, host) -> None:
+        self._edit_host = host
+
+    def _edit_blocker(self) -> str:
+        """'' when the open value can be edited, else why not (shown as the button's tooltip)."""
+        if not self._writable:
+            return "Turn writing on to edit"
+        if not self._available:
+            return "Not connected"
+        if self._typ != "string" or not self._shown:
+            return "Only string values can be edited in this version"
+        if self._busy or self._loading:
+            return "Reading the value…"
+        if len(self._data) != self._size:
+            return f"Only {len(self._data):,} of {self._size:,} bytes are loaded; editing needs the whole value"
+        info = getattr(self._session, "info", None)
+        if info is not None and info.product == "Redis" and _major(info.version) < 6:
+            return "This server is older than Redis 6.0 and cannot keep the TTL on save"
+        return ""
+
+    def _update_edit(self) -> None:
+        reason = self._edit_blocker()
+        self._view.set_edit_state(self._writable and self._typ == "string", not reason, reason)
+
+    def on_edit(self) -> None:
+        if self._edit_blocker() or self._edit_host is None:
+            return
+        self._edit_host(self._key, bytes(self._data))
 
     def refresh_age(self) -> None:
         if self._shown and not self._busy:
@@ -161,6 +207,7 @@ class ValuePanelPresenter:
         self._reloading, self._keep, self._prev_state = False, None, None
         self._view.set_reload_enabled(self._available)
         self._update_freshness()
+        self._update_edit()
 
     def _idle(self) -> None:
         """A read ended without data (error, missing key): reload stays available as a retry."""

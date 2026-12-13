@@ -58,7 +58,7 @@ def test_wire_guard_allows_only_connection_setup_extras():
 
 
 def test_write_registry_is_exact():
-    assert WRITE_ALLOWED.isdisjoint({"EVAL", "DEL", "UNLINK", "RENAME", "EXPIRE", "PERSIST", "FLUSHALL"})
+    assert WRITE_ALLOWED.isdisjoint({"DEL", "UNLINK", "RENAME", "EXPIRE", "PERSIST", "FLUSHALL"})
 
 
 def _session(env="dev", name="stage"):
@@ -124,3 +124,25 @@ def test_write_entries_are_tagged_and_become_unknown_when_the_reply_is_lost():
         log.begin(("SET", b"k", b"v"))
     log.close()
     assert log.snapshot()[-1].status == "unknown"
+
+
+def test_eval_only_with_a_pinned_body():
+    import hashlib
+
+    body = b"return 1"
+    g = CommandGate(write_enabled=True, pinned_scripts=frozenset({hashlib.sha1(body).hexdigest()}))
+    g.check(("EVAL", body, b"0"))
+    for bad in (b"return 2", b"", body + b" "):
+        with pytest.raises(CommandNotAllowed):
+            g.check(("EVAL", bad, b"0"))
+    with pytest.raises(CommandNotAllowed):
+        g.check(("EVAL",))
+    with pytest.raises(CommandNotAllowed):
+        CommandGate(pinned_scripts=frozenset({hashlib.sha1(body).hexdigest()})).check(("EVAL", body, b"0"))
+
+
+def test_script_digests_are_pinned():
+    """Changing a script body changes its digest: this fails on purpose so the change is reviewed (ADR-0020)."""
+    from kelid.domain import scripts
+
+    assert scripts.sha1(scripts.SET_STRING_CAS) == "3f47bdfdbdf95bf920887e99bf4f628e4f9dfc28"

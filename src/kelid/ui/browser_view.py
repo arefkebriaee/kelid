@@ -190,7 +190,15 @@ class BrowserView(QWidget):
         self.write_btn.setToolTip("Allow create and edit on this server (asks for confirmation)")
         self.write_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.write_btn.clicked.connect(lambda: self.presenter.on_toggle_write())
+        self.new_btn = QPushButton("New key")
+        self.new_btn.setObjectName("segBtn")
+        self.new_btn.setAccessibleName("New key")
+        self.new_btn.setToolTip("Create a string key")
+        self.new_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.new_btn.setVisible(False)
+        self.new_btn.clicked.connect(lambda: self.presenter.on_new_key())
         foot.addWidget(self.selected_label)
+        foot.addWidget(self.new_btn)
         foot.addWidget(self.write_btn)
         foot.addWidget(self.log_btn)
 
@@ -257,6 +265,7 @@ class BrowserView(QWidget):
         self.write_btn.setText("Disable writing" if writing else "Enable writing")
         self.write_btn.setAccessibleName(self.write_btn.text())
         self.write_btn.setEnabled(can_toggle)
+        self.new_btn.setVisible(writing)
 
     def set_connection_state(self, state: str, text: str) -> None:
         glyph = {"connected": "●  ", "reconnecting": "⟳ ", "disconnected": "✕ "}.get(state, "")
