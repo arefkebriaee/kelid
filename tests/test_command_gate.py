@@ -16,7 +16,7 @@ NEVER = ["EVAL", "EVAL_RO", "FUNCTION", "FLUSHALL", "FLUSHDB", "DEL", "UNLINK", 
 
 def test_read_only_gate_refuses_every_write_and_unknown_command():
     g = CommandGate()
-    for c in WRITES + NEVER + ["GET", "HGET"]:
+    for c in WRITES + NEVER + ["GET", "LINDEX", "ZSCORE", "HGETALL"]:
         with pytest.raises(CommandNotAllowed):
             g.check((c, b"k"))
     for c in ALLOWED:
@@ -25,7 +25,7 @@ def test_read_only_gate_refuses_every_write_and_unknown_command():
 
 def test_enabling_writes_admits_only_the_typed_registry():
     g = CommandGate(write_enabled=True)
-    for c in WRITES + ["GET", "HGET", "LINDEX", "ZSCORE"]:
+    for c in WRITES + ["GET", "LINDEX", "ZSCORE"]:
         g.check((c, b"k"))
     for c in NEVER:
         with pytest.raises(CommandNotAllowed):

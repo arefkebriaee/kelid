@@ -7,6 +7,7 @@ from kelid.domain import write_results as wr
 from kelid.domain.profile import ConnectionProfile
 from kelid.domain.write_commands import SaveString, SetString
 from kelid.ui.edit_dialog_presenter import EditDialogPresenter
+from kelid.ui.edit_targets import EditRequest
 
 
 class V:
@@ -21,6 +22,10 @@ class V:
     def get_key_text(self): return self.key
     def get_ttl_text(self): return self.ttl
     def set_ttl_visible(self, v): pass
+    def set_field_visible(self, v): self.field_visible = v
+    def get_field_text(self): return getattr(self, "field", "")
+    def set_type_options(self, types): self.types = types
+    def get_type(self): return "string"
     def set_info(self, t): self.info = t
     def show_error(self, t): self.error = t
     def set_save_enabled(self, e): self.save = e
@@ -49,7 +54,8 @@ def mk(session, key=b"k", loaded=b"old", env="dev", confirm=True, conflict="canc
 
     def ask_conflict(spec, cb):
         conflicts.append(spec); cb(conflict)
-    p = EditDialogPresenter(v, session, lambda f, cb: cb(f.result()), prof, ask, ask_conflict, key, loaded,
+    req = EditRequest("create") if key is None else EditRequest("string", key, None, loaded)
+    p = EditDialogPresenter(v, session, lambda f, cb: cb(f.result()), prof, ask, ask_conflict, req,
                             lambda kind, k: done.append((kind, k)))
     p.on_opened()
     return p, v, specs, conflicts, done
@@ -72,8 +78,8 @@ def test_a_widget_that_rewrites_the_text_forces_raw_mode():
     s = S()
     v = V(); v.rewrite = lambda t: t.replace("é", "e")                    # the widget changes a character
     prof = ConnectionProfile(name="srv")
-    p = EditDialogPresenter(v, s, lambda f, cb: cb(f.result()), prof, lambda *a: None, lambda *a: None, b"k",
-                            "é".encode(), lambda *a: None)
+    p = EditDialogPresenter(v, s, lambda f, cb: cb(f.result()), prof, lambda *a: None, lambda *a: None,
+                            EditRequest("string", b"k", None, "é".encode()), lambda *a: None)
     p.on_opened()
     assert v.mode == "raw" and v.text == "\\xc3\\xa9"                      # ASCII escapes: nothing to rewrite
 
@@ -191,7 +197,7 @@ def test_create_refuses_overwrite_when_declined():
         specs.append(spec)
         if spec.title != "Key already exists":
             ok()
-    p = EditDialogPresenter(v, s, lambda f, cb: cb(f.result()), prof, ask, lambda *a: None, None, None,
+    p = EditDialogPresenter(v, s, lambda f, cb: cb(f.result()), prof, ask, lambda *a: None, EditRequest("create"),
                             lambda *a: done.append(a))
     p.on_opened()
     v.key = "k"; v.text = "x"; p.on_text_changed(); p.on_save()

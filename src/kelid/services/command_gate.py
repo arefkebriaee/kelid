@@ -13,7 +13,7 @@ import threading
 ALLOWED = frozenset({
     "PING", "INFO", "DBSIZE", "SCAN", "TYPE", "TTL", "PTTL", "EXISTS",
     # value reads (bounded by the caller: GETRANGE / COUNT / ranges)
-    "STRLEN", "GETRANGE", "HLEN", "HSCAN", "LLEN", "LRANGE", "SCARD", "SSCAN", "ZCARD", "ZRANGE",
+    "STRLEN", "GETRANGE", "HLEN", "HSCAN", "HGET", "LLEN", "LRANGE", "SCARD", "SSCAN", "ZCARD", "ZRANGE",
     "XLEN", "XRANGE",
 })
 
@@ -24,7 +24,7 @@ WRITE_ALLOWED = frozenset({
     "WATCH", "UNWATCH", "MULTI", "EXEC", "DISCARD",
     "EVALSHA", "EVAL",               # only for a pinned script, see CommandGate.check
     # reads the compare-and-set path needs
-    "GET", "HGET", "LINDEX", "ZSCORE",
+    "GET", "LINDEX", "ZSCORE",
 })
 
 # Connection setup that redis-py sends by itself; these change the connection, not data.

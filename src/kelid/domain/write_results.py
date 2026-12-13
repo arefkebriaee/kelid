@@ -58,7 +58,21 @@ class WrongType:
     actual: str
 
 
-WriteResult = Applied | Exists | Rejected | NotSent | OutcomeUnknown | Conflict | Missing | WrongType
+@dataclass(frozen=True)
+class FieldMissing:
+    """The hash field was removed by someone else. Nothing was written."""
+    op_id: int
+
+
+@dataclass(frozen=True)
+class Deleted:
+    """A field was deleted; ``left`` fields remain (0: the key no longer exists)."""
+    op_id: int
+    left: int
+
+
+WriteResult = (Applied | Exists | Rejected | NotSent | OutcomeUnknown | Conflict | Missing | WrongType
+               | FieldMissing | Deleted)
 
 ERROR_CODES = ("OOM", "NOPERM", "READONLY", "WRONGTYPE")
 

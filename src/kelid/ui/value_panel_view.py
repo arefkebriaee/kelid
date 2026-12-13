@@ -124,6 +124,17 @@ class ValuePanelView(QWidget):
         self._edit_wanted = False
         self._chrome_on = False
         self.edit_btn.clicked.connect(lambda: self.presenter.on_edit())
+        self.add_btn = QPushButton("Add field")
+        self.add_btn.setObjectName("segBtn")
+        self.add_btn.setAccessibleName("Add field")
+        self.add_btn.clicked.connect(lambda: self.presenter.on_add_field())
+        self.del_btn = QPushButton("Delete")
+        self.del_btn.setObjectName("segBtn")
+        self.del_btn.setAccessibleName("Delete field")
+        self.del_btn.clicked.connect(lambda: self.presenter.on_delete_field())
+        for b in (self.add_btn, self.del_btn):
+            b.setVisible(False)
+        self._coll_wanted = False
         self.copy_btn = QPushButton()
         self.copy_btn.setObjectName("copyBtn")
         self.copy_btn.setText("Copy ▾")
@@ -175,6 +186,7 @@ class ValuePanelView(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.verticalHeader().setVisible(False)
         self.table.setAlternatingRowColors(True)
+        self.table.itemSelectionChanged.connect(self._row_changed)
         style_table(self.table)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setFont(_mono())
@@ -250,6 +262,8 @@ class ValuePanelView(QWidget):
         metarow = QHBoxLayout()
         metarow.addWidget(self.meta_label, 1)
         metarow.addWidget(self.fresh)
+        metarow.addWidget(self.add_btn)
+        metarow.addWidget(self.del_btn)
         metarow.addWidget(self.edit_btn)
         metarow.addWidget(self.reload_btn)
         metarow.setContentsMargins(0, 0, 0, 0)
@@ -269,6 +283,8 @@ class ValuePanelView(QWidget):
     def _chrome(self, visible: bool) -> None:
         self._chrome_on = visible
         self.edit_btn.setVisible(visible and self._edit_wanted)
+        for b in (self.add_btn, self.del_btn):
+            b.setVisible(visible and self._coll_wanted)
         for w in (self.toolbar, self.footer, self.meta_label, self.fresh, self.reload_btn, self.name_label, self.type_label):
             w.setVisible(visible)
         self.banner.setVisible(visible and bool(self.banner.text()))
@@ -278,6 +294,16 @@ class ValuePanelView(QWidget):
         self.edit_btn.setVisible(visible and self._chrome_on)
         self.edit_btn.setEnabled(enabled)
         self.edit_btn.setToolTip("Edit this value (asks for confirmation before it is saved)" if enabled else tip)
+
+    def set_collection_actions(self, visible: bool, can_add: bool, can_delete: bool, tip: str) -> None:
+        self._coll_wanted = visible
+        for b in (self.add_btn, self.del_btn):
+            b.setVisible(visible and self._chrome_on)
+        self.add_btn.setEnabled(can_add)
+        self.del_btn.setEnabled(can_delete)
+        self.add_btn.setToolTip("Add a field to this hash" if can_add else tip)
+        self.del_btn.setToolTip("Delete the selected field (asks for confirmation)" if can_delete
+                                else "Select a field to delete it" if can_add else tip)
 
     def set_reload_enabled(self, enabled: bool) -> None:
         self.reload_btn.setEnabled(enabled)
@@ -345,8 +371,14 @@ class ValuePanelView(QWidget):
         self.text.setPlainText(text)          # plain text only: stored values are untrusted
         self.stack.setCurrentWidget(self.text)
 
+    def _row_changed(self) -> None:
+        if self.presenter is not None:
+            rows = sorted({i.row() for i in self.table.selectedIndexes()})
+            self.presenter.on_row_selected(rows[0] if rows else None)
+
     def show_table(self, columns: list[str], rows: list[list[str]], append: bool) -> None:
         t = self.table
+        t.blockSignals(True)
         t.setUpdatesEnabled(False)
         if not append:
             t.clear()
@@ -366,6 +398,7 @@ class ValuePanelView(QWidget):
             t.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
             t.resizeColumnToContents(0)
         t.setUpdatesEnabled(True)
+        t.blockSignals(False)
         self.stack.setCurrentWidget(t)
 
     def set_footer(self, left: str, badges: list[str], more_label: str) -> None:

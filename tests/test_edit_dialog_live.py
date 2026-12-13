@@ -7,6 +7,7 @@ from kelid.domain.profile import ConnectionProfile
 from kelid.ui import theme
 from kelid.ui.edit_dialog_presenter import EditDialogPresenter
 from kelid.ui.edit_dialog_view import EditDialogView
+from kelid.ui.edit_targets import EditRequest
 from test_chaos_proxy import TIMEOUT, mk_session, prefix, proxy, raw   # noqa: F401
 
 
@@ -21,7 +22,8 @@ def open_editor(app, session, key, loaded):
     v = EditDialogView()
     done = []
     p = EditDialogPresenter(v, session, lambda f, cb: cb(f.result(TIMEOUT)), ConnectionProfile(name="srv"),
-                            lambda spec, ok: ok(), lambda spec, cb: cb("cancel"), key, loaded,
+                            lambda spec, ok: ok(), lambda spec, cb: cb("cancel"),
+                            EditRequest("create") if key is None else EditRequest("string", key, None, loaded),
                             lambda kind, k: done.append(kind))
     v.set_presenter(p)
     p.on_opened()

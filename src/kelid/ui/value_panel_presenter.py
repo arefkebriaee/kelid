@@ -10,6 +10,7 @@ import hashlib
 import time
 from typing import Callable, Protocol
 
+from kelid.ui.edit_targets import EditRequest
 from kelid.domain.decoders import BIDI_CONTROLS, REGISTRY, DecodeOptions, DecodeResult, escape_bytes, escape_name, is_binary, reveal_bidi, reveal_invisible
 from kelid.domain.format import age_text, describe_ttl, full_time, human_size, show_bytes
 from kelid.domain.jsonview import MAX_JSON_BYTES, format_json
@@ -41,6 +42,10 @@ class ValuePanelView(Protocol):
     def set_reload_enabled(self, enabled: bool) -> None: ...
     def set_freshness(self, text: str, stale: bool, tip: str) -> None: ...      # "Read 14:02:15 · unchanged"
     def set_edit_state(self, visible: bool, enabled: bool, tip: str) -> None: ...   # the Edit button
+    def set_collection_actions(self, visible: bool, can_add: bool, can_delete: bool, tip: str) -> None: ...  # Add / Delete field
+
+
+MAX_EDIT_CELL = 16 * 1024 * 1024
 
 
 def _major(version: str) -> int:
@@ -65,7 +70,7 @@ class ValuePanelPresenter:
         self._gen = 0
         self._closed = False
         self._writable = False            # the session may write (write mode on)
-        self._edit_host = None            # edit_host(key, loaded_bytes): opens the string editor
+        self._edit_host = None            # edit_host(EditRequest): opens the editor / delete flow
         self._reset()
 
     def _reset(self) -> None:
@@ -75,6 +80,8 @@ class ValuePanelPresenter:
         self._ttl = -1
         self._data = b""              # string bytes loaded so far
         self._rows: list[list[bytes]] = []
+        self._shown_idx: list[int] = []        # _rows index of each table row on screen
+        self._sel: int | None = None           # selected _rows index (hash field edit / delete)
         self._cursor: int | None = None
         self._seen = Deduper()
         self._total: int | None = None
@@ -152,15 +159,21 @@ class ValuePanelPresenter:
         self._edit_host = host
 
     def _edit_blocker(self) -> str:
-        """'' when the open value can be edited, else why not (shown as the button's tooltip)."""
+        """'' when the open value (or the selected hash field) can be edited, else why not (the button tooltip)."""
         if not self._writable:
             return "Turn writing on to edit"
         if not self._available:
             return "Not connected"
-        if self._typ != "string" or not self._shown:
-            return "Only string values can be edited in this version"
+        if self._typ not in ("string", "hash") or not self._shown:
+            return "Only string and hash values can be edited in this version"
         if self._busy or self._loading:
             return "Reading the value…"
+        if self._typ == "hash":
+            if self._sel is None:
+                return "Select a field to edit it"
+            if any(len(c) > MAX_EDIT_CELL for c in self._rows[self._sel]):
+                return "This field is too large to edit here"
+            return ""
         if len(self._data) != self._size:
             return f"Only {len(self._data):,} of {self._size:,} bytes are loaded; editing needs the whole value"
         info = getattr(self._session, "info", None)
@@ -170,12 +183,34 @@ class ValuePanelPresenter:
 
     def _update_edit(self) -> None:
         reason = self._edit_blocker()
-        self._view.set_edit_state(self._writable and self._typ == "string", not reason, reason)
+        can = self._writable and self._available and self._shown and not self._busy and not self._loading
+        self._view.set_edit_state(self._writable and self._typ in ("string", "hash"), not reason, reason)
+        hash_open = self._writable and self._typ == "hash"
+        self._view.set_collection_actions(hash_open, hash_open and can, hash_open and can and self._sel is not None,
+                                          "" if can else "Turn writing on and wait for the data to load")
+
+    def on_row_selected(self, display_row: int | None) -> None:
+        self._sel = (self._shown_idx[display_row] if display_row is not None and 0 <= display_row < len(self._shown_idx)
+                     else None)
+        self._update_edit()
 
     def on_edit(self) -> None:
         if self._edit_blocker() or self._edit_host is None:
             return
-        self._edit_host(self._key, bytes(self._data))
+        if self._typ == "hash":
+            f, v = self._rows[self._sel]
+            self._edit_host(EditRequest("hash_field", self._key, bytes(f), bytes(v)))
+        else:
+            self._edit_host(EditRequest("string", self._key, None, bytes(self._data)))
+
+    def on_add_field(self) -> None:
+        if self._writable and self._available and self._typ == "hash" and self._edit_host is not None:
+            self._edit_host(EditRequest("hash_add", self._key))
+
+    def on_delete_field(self) -> None:
+        if self._writable and self._available and self._typ == "hash" and self._sel is not None and self._edit_host:
+            f, v = self._rows[self._sel]
+            self._edit_host(EditRequest("hash_delete", self._key, bytes(f), bytes(v), self._total))
 
     def refresh_age(self) -> None:
         if self._shown and not self._busy:
@@ -508,6 +543,7 @@ class ValuePanelPresenter:
             badges.append("Bidi control characters shown")
         if self._filter:                                       # filter covers every loaded row, no paging
             idx = filter_rows(self._rows, self._filter)
+            self._shown_idx, self._sel = list(idx), None
             self._view.show_table(COLUMNS[self._typ], [[self._cell(c) for c in self._rows[i]] for i in idx], False)
             self._view.set_pager(False)
             left = (f"{len(idx):,} matches in {len(self._rows):,} loaded rows" if idx
@@ -517,8 +553,10 @@ class ValuePanelPresenter:
             return
         lo = self._page_start[self._page_idx]
         hi = self._page_start[self._page_idx + 1] if self._page_idx + 1 < len(self._page_start) else len(self._rows)
+        self._shown_idx, self._sel = list(range(lo, hi)), None
         self._view.show_table(COLUMNS[self._typ], [[self._cell(c) for c in r] for r in self._rows[lo:hi]], False)
         self._view.set_pager(self._page_idx > 0)
+        self._update_edit()
         left = f"Rows {lo + 1:,}–{hi:,} of {total:,}" if hi > lo else "0 items"
         has_next = self._page_idx + 1 < len(self._page_start) or more_cursor
         self._view.set_footer(left, badges, f"Next {PAGE_ROWS}" if has_next else "")

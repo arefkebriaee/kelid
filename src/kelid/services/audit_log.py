@@ -55,6 +55,7 @@ def audit_line(server: str, env: str, db: int, cmd: WriteCommand, op_id: int, re
         "ts": round(time.time(), 3), "server": server, "env": env, "db": db, "op": op_id,
         "command": type(cmd).__name__, "mode": getattr(cmd, "mode", ""),
         "key": escape_arg(cmd.key)[:200], "key_len": len(cmd.key),
+        "field": escape_arg(cmd.field)[:200] if hasattr(cmd, "field") else "",
         "value_len": len(getattr(cmd, "value", b"")), "value_sha256": digest(getattr(cmd, "value", b"")),
         "result": result,
     }

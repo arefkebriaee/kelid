@@ -12,6 +12,7 @@ from kelid.domain.format import age_text, describe_ttl, full_time
 from kelid.services.session import ScanPage, Session, SessionInfo
 from kelid.ui.command_log_presenter import CommandLogPresenter
 from kelid.ui.confirm_dialog_presenter import ConfirmHost, ConfirmSpec
+from kelid.ui.edit_targets import EditRequest
 from kelid.ui.value_panel_presenter import ValuePanelPresenter
 
 PAGE_COUNT = 1000
@@ -76,7 +77,7 @@ class BrowserPresenter:
         self._view = view
         self._log = log
         self._confirm = confirm
-        self._editor = editor          # editor(key|None, loaded|None, on_done): opens the string editor / creator
+        self._editor = editor          # editor(EditRequest, on_done): opens the editor / creator / delete flow
         self._writing = False
         self._idle_token = 0
         self._scheduler = scheduler
@@ -230,16 +231,19 @@ class BrowserPresenter:
     def on_new_key(self) -> None:
         if self._writing and self._editor is not None:
             self.touch_write_activity()
-            self._editor(None, None, self._editor_done)
+            self._editor(EditRequest("create"), self._editor_done)
 
-    def on_edit_value(self, key: bytes, loaded: bytes) -> None:
+    def on_edit_value(self, request: EditRequest) -> None:
         if self._writing and self._editor is not None:
             self.touch_write_activity()
-            self._editor(key, loaded, self._editor_done)
+            self._editor(request, self._editor_done)
 
     def _editor_done(self, kind: str, key: bytes) -> None:
         """The editor finished: 'saved' / 'reload' re-read the open value; 'created' refreshes the list and opens it."""
-        if kind == "created":
+        if kind == "key_gone":
+            self._value.clear()
+            self.on_refresh_clicked()
+        elif kind == "created":
             self._reselect = key
             self._value.open(key)
             self.on_refresh_clicked()

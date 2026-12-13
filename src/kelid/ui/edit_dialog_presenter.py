@@ -9,7 +9,8 @@ from kelid.domain.decoders import escape_name
 from kelid.domain.edit_codec import (EscapeError, byte_summary, from_escaped, text_diff, text_edit_blocker,
                                      to_escaped)
 from kelid.domain.profile import ConnectionProfile
-from kelid.domain.write_commands import SaveString, SetString, WriteCommand, plan
+from kelid.domain.write_commands import (CreateHash, HashSetField, SaveString, SetString, WriteCommand, plan)
+from kelid.ui.edit_targets import CreateTarget, EditRequest, target_for
 from kelid.ui.confirm_dialog_presenter import ConfirmHost, ConfirmSpec
 from kelid.ui.conflict_dialog_presenter import ConflictHost, ConflictSpec
 
@@ -23,7 +24,11 @@ REJECTED = {"OOM": "The server is out of memory (maxmemory): the value was not s
 class EditDialogView(Protocol):
     def set_mode_options(self, text_enabled: bool, reason: str) -> None: ...
     def set_mode(self, mode: str) -> None: ...                       # text | raw
-    def set_title(self, title: str, key: str, editable_key: bool) -> None: ...
+    def set_title(self, title: str, label: str, editable_key: bool) -> None: ...
+    def set_field_visible(self, visible: bool) -> None: ...          # the field-name input
+    def get_field_text(self) -> str: ...
+    def set_type_options(self, types: list[str]) -> None: ...       # [] hides the type chooser
+    def get_type(self) -> str: ...
     def set_text(self, text: str) -> None: ...
     def get_text(self) -> str: ...
     def get_key_text(self) -> str: ...
@@ -42,13 +47,14 @@ Watch = Callable[[object, Callable[[object], None]], None]
 
 class EditDialogPresenter:
     def __init__(self, view: EditDialogView, session, watch: Watch, profile: ConnectionProfile,
-                 confirm: ConfirmHost, conflict: ConflictHost, key: bytes | None, loaded: bytes | None,
+                 confirm: ConfirmHost, conflict: ConflictHost, request: EditRequest | None,
                  on_done: Callable[[str, bytes], None]):
-        """key/loaded None = create a new key. on_done(kind, key) with kind 'saved' | 'created' | 'reload'."""
+        """request None (or kind 'create') = a new key. on_done(kind, key): 'saved' | 'created' | 'reload'."""
         self._view, self._session, self._watch, self._profile = view, session, watch, profile
-        self._confirm, self._conflict = confirm, conflict
-        self._key, self._loaded, self._on_done = key, loaded, on_done
-        self._create = key is None
+        self._confirm, self._conflict, self._on_done = confirm, conflict, on_done
+        self._t = target_for(request)
+        self._create = self._t.create
+        self._loaded = self._t.loaded
         self._mode = "text"
         self._pending: WriteCommand | None = None
         self._unknown_op: int | None = None
@@ -56,13 +62,15 @@ class EditDialogPresenter:
 
     # ---- opening --------------------------------------------------------------------------------
     def on_opened(self) -> None:
-        v = self._view
-        base = b"" if self._create else self._loaded
-        blocker = text_edit_blocker(base)
+        v, t = self._view, self._t
+        base = b"" if t.loaded is None else t.loaded
+        blocker = text_edit_blocker(base) or (f"The value is larger than {MAX_EDIT_BYTES // 2**20} MiB."
+                                              if len(base) > MAX_EDIT_BYTES else "")
         v.set_mode_options(not blocker, blocker)
-        v.set_title("New string key" if self._create else "Edit string value",
-                    "" if self._create else escape_name(self._key), self._create)
-        v.set_ttl_visible(self._create)
+        v.set_title(t.title, t.label, t.needs_key)
+        v.set_type_options(list(t.types))
+        v.set_field_visible(t.needs_field)
+        v.set_ttl_visible(t.create)
         self._mode = "raw" if blocker else "text"
         v.set_mode(self._mode)
         v.set_text(base.decode("utf-8") if self._mode == "text" else to_escaped(base))
@@ -72,6 +80,12 @@ class EditDialogPresenter:
             v.set_mode("raw")
             v.set_text(to_escaped(base))
         self._refresh()
+
+    def on_type_changed(self, type_: str) -> None:
+        if self._create and type_ in self._t.types:
+            self._t.type = type_
+            self._view.set_field_visible(self._t.needs_field)
+            self._refresh()
 
     # ---- editing --------------------------------------------------------------------------------
     def on_mode_changed(self, mode: str) -> None:
@@ -124,12 +138,17 @@ class EditDialogPresenter:
             return False
         return int(n * 1000) if n > 0 else False
 
-    def _key_bytes(self) -> bytes | None:
+    def _name_bytes(self, text: str) -> bytes | None:
         try:
-            k = from_escaped(self._view.get_key_text())
+            return from_escaped(text) or None
         except EscapeError:
             return None
-        return k or None
+
+    def _key_bytes(self) -> bytes | None:
+        return self._name_bytes(self._view.get_key_text())
+
+    def _field_bytes(self) -> bytes | None:
+        return self._name_bytes(self._view.get_field_text())
 
     def _refresh(self) -> None:
         v = self._view
@@ -140,11 +159,16 @@ class EditDialogPresenter:
         problems = []
         if len(data) > MAX_EDIT_BYTES:
             problems.append("The value is larger than 16 MiB.")
+        if self._t.needs_field and self._field_bytes() is None:
+            problems.append("Enter a field name (use \\xNN for special bytes).")
         if self._create:
             if self._key_bytes() is None:
                 problems.append("Enter a key name (use \\xNN for special bytes).")
             if self._ttl_ms() is False:
                 problems.append("TTL must be a positive number of seconds, or empty.")
+            info = f"{len(data):,} bytes"
+            ok = not problems
+        elif self._loaded is None:                                    # adding a field
             info = f"{len(data):,} bytes"
             ok = not problems
         else:
@@ -162,21 +186,26 @@ class EditDialogPresenter:
         data = self._value()
         if data is None or self._busy:
             return
-        if self._create:
-            key, ttl = self._key_bytes(), self._ttl_ms()
-            if key is None or ttl is False:
+        t = self._t
+        if t.create:
+            key, ttl, field = self._key_bytes(), self._ttl_ms(), self._field_bytes()
+            if key is None or ttl is False or (t.needs_field and field is None):
                 return
-            self._review(SetString(key, data, "create", ttl), data, b"")
+            cmd = (CreateHash(key, ((field, data),), ttl) if t.type == "hash" else SetString(key, data, "create", ttl))
         else:
-            if data == self._loaded:
+            if self._loaded is not None and data == self._loaded:
                 return
-            self._review(SaveString(self._key, self._loaded, data), data, self._loaded)
+            field = self._field_bytes() if t.needs_field else None
+            if t.needs_field and field is None:
+                return
+            cmd = t.command(field, data, None)
+        self._review(cmd, data, self._loaded or b"")
 
     def _review(self, cmd: WriteCommand, new: bytes, old: bytes) -> None:
         """SAFE-005 / -009: the diff and the exact command first; typed profile name on prod."""
         p = plan(cmd)
         details = []
-        if isinstance(cmd, SaveString):
+        if isinstance(cmd, (SaveString, HashSetField)) and getattr(cmd, "loaded", None) is not None:
             s = byte_summary(old, new)
             details += [f"Bytes: {s['old_size']:,} → {s['new_size']:,}; first change at byte {s['first_diff']:,}", ""]
             details += text_diff(old, new)
@@ -185,10 +214,15 @@ class EditDialogPresenter:
         if p.note:
             details += ["", p.note]
         prod = self._profile.env == "prod"
-        spec = ConfirmSpec(p.summary, f"{escape_name(cmd.key)} on {self._profile.name} ({self._profile.env})",
+        spec = ConfirmSpec(p.summary, f"{self._target_name(cmd)} on {self._profile.name} ({self._profile.env})",
                            tuple(details), self._profile.name if prod else None,
                            "Overwrite" if p.destructive else "Save", p.destructive)
         self._confirm(spec, lambda: self._send(cmd))
+
+    @staticmethod
+    def _target_name(cmd) -> str:
+        f = getattr(cmd, "field", None)
+        return escape_name(cmd.key) + (f"  ·  {escape_name(f)}" if f is not None else "")
 
     def _send(self, cmd: WriteCommand) -> None:
         self._pending = cmd
@@ -209,9 +243,12 @@ class EditDialogPresenter:
             return
         if isinstance(r, wr.Applied):
             v.close_dialog(True)
-            self._on_done("created" if self._create else "saved", cmd.key)
+            self._on_done(self._t.done_kind, cmd.key)
         elif isinstance(r, wr.Exists):
             self._exists(cmd)
+        elif isinstance(r, wr.FieldMissing):
+            v.show_error("The field was removed by someone else. Nothing was written. Close and reload to see the hash.")
+            v.set_save_enabled(False)
         elif isinstance(r, wr.Conflict):
             self._conflicted(cmd, r.current)
         elif isinstance(r, wr.Missing):
@@ -230,8 +267,11 @@ class EditDialogPresenter:
             v.set_check_visible(True)
 
     # ---- the non-happy paths --------------------------------------------------------------------
-    def _exists(self, cmd: SetString) -> None:
-        over = SetString(cmd.key, cmd.value, "overwrite", cmd.ttl_ms)
+    def _exists(self, cmd) -> None:
+        over = self._t.overwrite(cmd)
+        if over is None:
+            self._view.show_error(f"{escape_name(cmd.key)} already exists. Nothing was written. Pick another name.")
+            return
         p = plan(over)
         prod = self._profile.env == "prod"
         spec = ConfirmSpec("Key already exists",
@@ -240,20 +280,26 @@ class EditDialogPresenter:
                            tuple(p.lines()), self._profile.name if prod else None, "Overwrite", True)
         self._confirm(spec, lambda: self._send(over))
 
-    def _conflicted(self, cmd: SaveString, current: bytes) -> None:
-        spec = ConflictSpec(escape_name(cmd.key), cmd.loaded, current, cmd.value)
+    def _conflicted(self, cmd, current: bytes) -> None:
+        old = getattr(cmd, "loaded", None) or b""
+        spec = ConflictSpec(self._target_name(cmd), old, current, cmd.value)
 
         def chosen(choice: str) -> None:
             if choice == "reload":
                 self._view.close_dialog(False)
                 self._on_done("reload", cmd.key)
             elif choice == "overwrite":                       # a new compare against what is stored now, previewed first
+                again = self._t.rebase(cmd, current)
                 self._loaded = current
-                self._review(SaveString(cmd.key, current, cmd.value), cmd.value, current)
+                self._review(again, cmd.value, current)
         self._conflict(spec, chosen)
 
-    def _missing(self, cmd: SaveString) -> None:
-        again = SetString(cmd.key, cmd.value, "create", None)
+    def _missing(self, cmd) -> None:
+        again = self._t.recreate(cmd)
+        if again is None:
+            self._view.show_error("The key no longer exists. Nothing was written. Close and refresh the list.")
+            self._view.set_save_enabled(False)
+            return
         prod = self._profile.env == "prod"
         spec = ConfirmSpec("The key no longer exists",
                            f"{escape_name(cmd.key)} expired or was deleted. Nothing was written. Re-create it with your "
@@ -276,7 +322,7 @@ class EditDialogPresenter:
         v.set_check_visible(False)
         if r == "matches_new":
             v.close_dialog(True)
-            self._on_done("created" if self._create else "saved", self._pending.key)
+            self._on_done(self._t.done_kind, self._pending.key)
         elif r == "matches_old":
             v.show_error("The write was not applied. Your edit is still here; save again if you still want it.")
         else:

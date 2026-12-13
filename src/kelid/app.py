@@ -18,6 +18,7 @@ from kelid.ui.conflict_dialog_presenter import ConflictDialogPresenter, Conflict
 from kelid.ui.conflict_dialog_view import ConflictDialogView
 from kelid.ui.edit_dialog_presenter import EditDialogPresenter
 from kelid.ui.edit_dialog_view import EditDialogView
+from kelid.ui.field_delete_flow import FieldDeleteFlow
 from kelid.ui.confirm_dialog_view import ConfirmDialogView
 from kelid.ui.guide_presenter import GuidePresenter
 from kelid.ui.guide_view import GuideView
@@ -71,15 +72,18 @@ def main() -> int:
         view.value_panel.set_presenter(vp)
         lp = CommandLogPresenter(view.log_view, session.log, scheduler, profile.name)
         view.log_view.set_presenter(lp)
-        def edit_string(key, loaded, on_done) -> None:
+        def edit(request, on_done) -> None:
+            if request.kind == "hash_delete":
+                FieldDeleteFlow(session, watch, profile, ask_confirm, view.show_notice, on_done).start(request)
+                return
             ev = EditDialogView(window)
-            ep = EditDialogPresenter(ev, session, watch, profile, ask_confirm, ask_conflict, key, loaded, on_done)
+            ep = EditDialogPresenter(ev, session, watch, profile, ask_confirm, ask_conflict, request, on_done)
             ev.set_presenter(ep)
             ep.on_opened()
             ev.exec()
 
         bp = BrowserPresenter(view, session, watch, profile, events, vp, lp, scheduler, confirm=ask_confirm,
-                              editor=edit_string)
+                              editor=edit)
         view.set_presenter(bp)
         window.add_panel(profile.id, view)
         bp.on_opened()

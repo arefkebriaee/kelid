@@ -77,6 +77,7 @@ def _main(app):
     vp.set_filter_visible(True)
     vp.set_pager(True)
     vp.set_edit_state(True, True, "")
+    vp.set_collection_actions(True, True, True, "")        # worst case: Add field, Delete, Edit and Reload in one row
     w.add_panel("b", bv)
     w.show_panel("b")
     bv.log_view.set_visible(True)
@@ -118,6 +119,8 @@ def _views(app):
     ed = EditDialogView()
     ed.set_presenter(P())
     ed.set_title("New string key", "", True)
+    ed.set_type_options(["string", "hash"])
+    ed.set_field_visible(True)
     ed.set_ttl_visible(True)
     ed.set_check_visible(True)
     ed.resize(*T.MIN_EDIT_DIALOG)

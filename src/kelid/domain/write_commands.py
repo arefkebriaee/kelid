@@ -40,7 +40,63 @@ class SaveString:
             raise TypeError("key, loaded and value must be bytes")
 
 
-WriteCommand = SetString | SaveString
+MAX_CREATE_FIELDS = 1000          # one script call: well under Lua's argument limit
+
+
+@dataclass(frozen=True)
+class HashSetField:
+    """Add a field (loaded None: it must not exist) or change one (it must still equal ``loaded``). Other fields
+    and the key's TTL are untouched (FR-HSH-002, -005)."""
+    key: bytes
+    field: bytes
+    loaded: bytes | None
+    value: bytes
+    mode = "hash-set"
+
+    def __post_init__(self):
+        if not all(isinstance(x, bytes) for x in (self.key, self.field, self.value)) or \
+                not (self.loaded is None or isinstance(self.loaded, bytes)):
+            raise TypeError("key, field, loaded and value must be bytes")
+
+
+@dataclass(frozen=True)
+class HashDelField:
+    """Delete one field, only if it still equals ``loaded`` (FR-HSH-003). Removing the last field removes the key."""
+    key: bytes
+    field: bytes
+    loaded: bytes
+    mode = "hash-del"
+    value = b""
+
+    def __post_init__(self):
+        if not all(isinstance(x, bytes) for x in (self.key, self.field, self.loaded)):
+            raise TypeError("key, field and loaded must be bytes")
+
+
+@dataclass(frozen=True)
+class CreateHash:
+    """Create a hash with its first fields in one step; refuses if the key exists (FR-KEY-024)."""
+    key: bytes
+    fields: tuple[tuple[bytes, bytes], ...]
+    ttl_ms: int | None = None
+    mode = "create-hash"
+
+    def __post_init__(self):
+        if not isinstance(self.key, bytes) or not self.fields or len(self.fields) > MAX_CREATE_FIELDS:
+            raise ValueError(f"a hash needs 1 to {MAX_CREATE_FIELDS} fields")
+        if len({f for f, _ in self.fields}) != len(self.fields):
+            raise ValueError("duplicate field names")
+        if not all(isinstance(f, bytes) and isinstance(v, bytes) for f, v in self.fields):
+            raise TypeError("fields and values must be bytes")
+        if self.ttl_ms is not None and self.ttl_ms <= 0:
+            raise ValueError("ttl_ms must be positive")
+
+    @property
+    def value(self) -> bytes:                       # what the audit digests: all fields, length-prefixed
+        return b"".join(len(x).to_bytes(4, "big") + x for f, v in self.fields for x in (f, v))
+
+
+WriteCommand = SetString | SaveString | HashSetField | HashDelField | CreateHash
 
 
 @dataclass(frozen=True)
@@ -74,6 +130,30 @@ def plan(cmd: WriteCommand) -> WritePlan:
         return WritePlan((step,), "Save string value",  False,
                          "Runs the pinned compare-and-set script: SET key <new value> KEEPTTL, only if the stored "
                          "value is still exactly the one you loaded. The TTL is kept.")
+    from kelid.domain import scripts as sc
+
+    def evalsha(body: bytes, *args: bytes) -> tuple:
+        return (b"EVALSHA", sc.sha1(body).encode(), b"1", cmd.key, *args)
+
+    if isinstance(cmd, HashSetField):
+        add = cmd.loaded is None
+        step = evalsha(sc.HASH_SET_FIELD, b"add" if add else b"edit", cmd.field,
+                       b"" if add else hashlib.sha1(cmd.loaded).hexdigest().encode(), cmd.value)
+        return WritePlan((step,), "Add hash field" if add else "Change hash field", False,
+                         "Runs the pinned script: HSET key field <value>, only if the field " +
+                         ("does not exist yet." if add else "still has exactly the value you loaded.") +
+                         " Other fields and the TTL are not touched.")
+    if isinstance(cmd, HashDelField):
+        step = evalsha(sc.HASH_DEL_FIELD, cmd.field, hashlib.sha1(cmd.loaded).hexdigest().encode())
+        return WritePlan((step,), "Delete hash field", True,
+                         "Runs the pinned script: HDEL key field, only if the field still has exactly the value you "
+                         "loaded. Deleting the last field removes the key.")
+    if isinstance(cmd, CreateHash):
+        flat = [x for f, v in cmd.fields for x in (f, v)]
+        step = evalsha(sc.CREATE_HASH, str(cmd.ttl_ms).encode() if cmd.ttl_ms else b"", *flat)
+        return WritePlan((step,), "Create hash key", False,
+                         f"Runs the pinned script: HSET key with {len(cmd.fields)} field(s)"
+                         + (f" and PEXPIRE {cmd.ttl_ms}" if cmd.ttl_ms else "") + ", only if the key does not exist.")
     raise TypeError(f"no plan for {type(cmd).__name__}")
 
 
