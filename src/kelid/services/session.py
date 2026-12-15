@@ -15,8 +15,8 @@ from typing import Callable
 from kelid.domain.profile import ConnectionProfile
 from kelid.services import command_gate
 from kelid.domain import write_results as wr
-from kelid.domain.write_commands import (CreateHash, CreateSet, CreateZset, HashDelField, HashSetField, SaveString, SetAdd,
-                                         SetRemove, SetString, WriteCommand, ZsetAdd, ZsetRemove, ZsetSetScore,
+from kelid.domain.write_commands import (CreateHash, CreateList, CreateSet, CreateZset, HashDelField, HashSetField, ListInsert,
+                                         ListPush, ListRemove, ListSet, SaveString, SetAdd, SetRemove, SetString, WriteCommand, ZsetAdd, ZsetRemove, ZsetSetScore,
                                          plan as write_plan)
 from kelid.services.audit_log import AuditSink, NullAudit, audit_line
 from kelid.services.command_log import CommandLog
@@ -363,11 +363,13 @@ class Session:
     def _script_result(op: int, reply, cmd=None) -> wr.WriteResult:
         tag = bytes(reply[0]).decode("ascii", "replace") if reply else ""
         if tag == "ok":
-            if isinstance(cmd, (HashDelField, SetRemove, ZsetRemove)):
+            if isinstance(cmd, (HashDelField, SetRemove, ZsetRemove, ListRemove)):
                 return wr.Deleted(op, int(reply[1]))
             return wr.Applied(op)
         if tag == "exists":
             return wr.Exists(op)
+        if tag == "changed":
+            return wr.ListChanged(op, int(reply[1]))
         if tag == "present":
             return wr.Present(op)
         if tag == "fieldgone":
@@ -398,6 +400,43 @@ class Session:
         n = len(want)
         return int(self._exec("STRLEN", key)) == n and bytes(self._exec("GETRANGE", key, 0, max(n - 1, 0))) == want
 
+    def _probe_list(self, cmd) -> str:
+        x = self._exec
+        if not int(x("EXISTS", cmd.key)):
+            return "matches_new" if isinstance(cmd, ListRemove) and cmd.total == 1 else \
+                "matches_old" if isinstance(cmd, CreateList) else "different"
+        if x("TYPE", cmd.key) not in (b"list", "list"):
+            return "different"
+        n = int(x("LLEN", cmd.key))
+
+        def at(i: int) -> bytes | None:
+            v = x("LINDEX", cmd.key, i)
+            return None if v is None else bytes(v)
+        if isinstance(cmd, CreateList):
+            if n != len(cmd.items):
+                return "different"
+            return "matches_new" if [bytes(v) for v in x("LRANGE", cmd.key, 0, -1)] == list(cmd.items) else "different"
+        if isinstance(cmd, ListSet):
+            if n != cmd.total:
+                return "different"
+            cur = at(cmd.index)
+            return "matches_new" if cur == cmd.value else "matches_old" if cur == cmd.loaded else "different"
+        if isinstance(cmd, ListRemove):
+            if n == cmd.total - 1:
+                return "matches_new"
+            return "matches_old" if n == cmd.total and at(cmd.index) == cmd.loaded else "different"
+        if isinstance(cmd, ListInsert):
+            if n == cmd.total + 1:
+                pos = cmd.index if cmd.where == "before" else cmd.index + 1
+                return "matches_new" if at(pos) == cmd.value else "different"
+            return "matches_old" if n == cmd.total and at(cmd.index) == cmd.loaded else "different"
+        if cmd.total is None:                                                   # a push whose prior length is unknown
+            return "different"
+        end = 0 if cmd.side == "head" else -1
+        if n == cmd.total + 1:
+            return "matches_new" if at(end) == cmd.value else "different"
+        return "matches_old" if n == cmd.total else "different"
+
     def _probe(self, cmd) -> str:
         x = self._exec
         if isinstance(cmd, (HashSetField, HashDelField)):
@@ -412,6 +451,8 @@ class Session:
             if cur == cmd.value:
                 return "matches_new"
             return "matches_old" if cur == cmd.loaded else "different"
+        if isinstance(cmd, (ListSet, ListRemove, ListInsert, ListPush, CreateList)):
+            return self._probe_list(cmd)
         if isinstance(cmd, (SetAdd, SetRemove)):
             if not int(x("EXISTS", cmd.key)):
                 return "matches_new" if isinstance(cmd, SetRemove) else "matches_old"

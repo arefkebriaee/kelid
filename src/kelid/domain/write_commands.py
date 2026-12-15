@@ -216,8 +216,124 @@ class CreateZset:
         return b"".join(len(x).to_bytes(4, "big") + x for m, sc in self.pairs for x in (m, sc))
 
 
+def _marker(*parts: bytes) -> bytes:
+    """A temporary list marker no real element equals: derived from the command, used and removed in one script."""
+    h = hashlib.sha1()
+    for p in parts:
+        h.update(len(p).to_bytes(4, "big") + p)
+    return b"\x00kelid-marker\x00" + h.hexdigest().encode()
+
+
+def _list_ints(index: int, total: int) -> None:
+    if not (isinstance(index, int) and isinstance(total, int)) or index < 0 or total <= index:
+        raise ValueError("index must be inside the list length that was loaded")
+
+
+@dataclass(frozen=True)
+class ListSet:
+    """Replace the element at ``index`` only if the list still has ``total`` elements and that one is unchanged (FR-LST-003, -005)."""
+    key: bytes
+    index: int
+    total: int
+    loaded: bytes
+    value: bytes
+    mode = "list-set"
+
+    def __post_init__(self):
+        _bytes_all(self.key, self.loaded, self.value)
+        _list_ints(self.index, self.total)
+
+    @property
+    def field(self) -> bytes:
+        return str(self.index).encode()
+
+
+@dataclass(frozen=True)
+class ListRemove:
+    """Remove exactly the element at ``index`` (never another element with an equal value; FR-LST-004)."""
+    key: bytes
+    index: int
+    total: int
+    loaded: bytes
+    mode = "list-rem"
+    value = b""
+
+    def __post_init__(self):
+        _bytes_all(self.key, self.loaded)
+        _list_ints(self.index, self.total)
+
+    @property
+    def field(self) -> bytes:
+        return str(self.index).encode()
+
+    @property
+    def marker(self) -> bytes:
+        return _marker(self.key, self.field, self.loaded)
+
+
+@dataclass(frozen=True)
+class ListInsert:
+    """Insert ``value`` before or after the element at ``index`` (FR-LST-002), same guards as ListSet."""
+    key: bytes
+    index: int
+    total: int
+    loaded: bytes
+    value: bytes
+    where: str                      # before | after
+    mode = "list-ins"
+
+    def __post_init__(self):
+        _bytes_all(self.key, self.loaded, self.value)
+        _list_ints(self.index, self.total)
+        if self.where not in ("before", "after"):
+            raise ValueError("where must be before or after")
+
+    @property
+    def field(self) -> bytes:
+        return str(self.index).encode()
+
+    @property
+    def marker(self) -> bytes:
+        return _marker(self.key, self.field, self.loaded, self.value, self.where.encode())
+
+
+@dataclass(frozen=True)
+class ListPush:
+    """Add at the head or the tail. ``total`` is the length the user saw (used to check an unknown outcome)."""
+    key: bytes
+    side: str                       # head | tail
+    value: bytes
+    total: int | None = None
+    mode = "list-push"
+
+    def __post_init__(self):
+        _bytes_all(self.key, self.value)
+        if self.side not in ("head", "tail"):
+            raise ValueError("side must be head or tail")
+
+
+@dataclass(frozen=True)
+class CreateList:
+    key: bytes
+    items: tuple[bytes, ...]
+    ttl_ms: int | None = None
+    mode = "create-list"
+
+    def __post_init__(self):
+        if not self.items or len(self.items) > MAX_CREATE_FIELDS:
+            raise ValueError(f"a list needs 1 to {MAX_CREATE_FIELDS} elements")
+        _bytes_all(self.key, *self.items)
+        if self.ttl_ms is not None and self.ttl_ms <= 0:
+            raise ValueError("ttl_ms must be positive")
+
+    @property
+    def value(self) -> bytes:
+        return b"".join(len(m).to_bytes(4, "big") + m for m in self.items)
+
+
 WriteCommand = (SetString | SaveString | HashSetField | HashDelField | CreateHash | SetAdd | SetRemove | ZsetAdd
-                | ZsetSetScore | ZsetRemove | CreateSet | CreateZset)
+                | ZsetSetScore | ZsetRemove | CreateSet | CreateZset | ListSet | ListRemove | ListInsert | ListPush
+                | CreateList)
 
 
 @dataclass(frozen=True)
@@ -302,6 +418,34 @@ def plan(cmd: WriteCommand) -> WritePlan:
         flat = [x for m, score in cmd.pairs for x in (score, m)]
         return WritePlan((evalsha(sc.CREATE_ZSET, ttl_arg, *flat),), "Create sorted-set key", False,
                          f"Runs the pinned script: ZADD key with {len(cmd.pairs)} member(s){ttl}, only if the key "
+                         "does not exist.")
+    def sha(b: bytes) -> bytes:
+        return hashlib.sha1(b).hexdigest().encode()
+
+    if isinstance(cmd, ListSet):
+        guard = (str(cmd.index).encode(), str(cmd.total).encode(), sha(cmd.loaded))
+        return WritePlan((evalsha(sc.LIST_SET, *guard, cmd.value),), "Change list element", False,
+                         f"Runs the pinned script: LSET key {cmd.index} <value>, only if the list still has "
+                         f"{cmd.total} elements and element {cmd.index} is exactly the one you loaded.")
+    if isinstance(cmd, ListRemove):
+        guard = (str(cmd.index).encode(), str(cmd.total).encode(), sha(cmd.loaded))
+        return WritePlan((evalsha(sc.LIST_REMOVE, *guard, cmd.marker),), "Remove list element", True,
+                         f"Runs the pinned script: removes exactly element {cmd.index} (through a temporary marker, "
+                         f"so equal values elsewhere stay), only if the list still has {cmd.total} elements and that "
+                         "element is the one you loaded. Removing the last element removes the key.")
+    if isinstance(cmd, ListInsert):
+        guard = (str(cmd.index).encode(), str(cmd.total).encode(), sha(cmd.loaded))
+        return WritePlan((evalsha(sc.LIST_INSERT, *guard, cmd.where.encode(), cmd.marker, cmd.value),),
+                         "Insert list element", False,
+                         f"Runs the pinned script: inserts the value {cmd.where} element {cmd.index}, only if the list "
+                         f"still has {cmd.total} elements and that element is the one you loaded.")
+    if isinstance(cmd, ListPush):
+        return WritePlan((evalsha(sc.LIST_PUSH, cmd.side.encode(), cmd.value),), "Add list element", False,
+                         f"Runs the pinned script: {'LPUSH' if cmd.side == 'head' else 'RPUSH'} key <value>, only if the "
+                         "key still exists as a list.")
+    if isinstance(cmd, CreateList):
+        return WritePlan((evalsha(sc.CREATE_LIST, ttl_arg, *cmd.items),), "Create list key", False,
+                         f"Runs the pinned script: RPUSH key with {len(cmd.items)} element(s){ttl}, only if the key "
                          "does not exist.")
     raise TypeError(f"no plan for {type(cmd).__name__}")
 

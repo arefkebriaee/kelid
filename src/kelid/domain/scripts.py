@@ -127,11 +127,67 @@ if ARGV[1] ~= '' then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
 return {'ok'}
 """
 
+# ---- lists (R2-D2). Indexes shift under concurrent pushes, so every edit by index also pins the length the
+# user loaded: a changed length replies {"changed", length} and nothing is written. The element at the index must
+# also still equal the loaded one (sha1). Removal and insert use a temporary unique marker (ARGV token), set and
+# removed inside the same script, so equal values elsewhere in the list are never touched.
+_LIST_GUARD = """
+local t = redis.call('TYPE', KEYS[1]).ok
+if t == 'none' then return {'missing'} end
+if t ~= 'list' then return {'wrongtype', t} end
+local n = redis.call('LLEN', KEYS[1])
+if n ~= tonumber(ARGV[2]) then return {'changed', n} end
+local cur = redis.call('LINDEX', KEYS[1], ARGV[1])
+if not cur then return {'changed', n} end
+if redis.sha1hex(cur) ~= ARGV[3] then return {'conflict', cur} end
+"""
+
+# ARGV: index, loaded length, sha1 hex of the loaded element, new value.
+LIST_SET = (_LIST_GUARD + """
+redis.call('LSET', KEYS[1], ARGV[1], ARGV[4])
+return {'ok'}
+""").encode()
+
+# ARGV: index, loaded length, sha1 hex of the loaded element, marker. Reply {"ok", elements left}.
+LIST_REMOVE = (_LIST_GUARD + """
+redis.call('LSET', KEYS[1], ARGV[1], ARGV[4])
+redis.call('LREM', KEYS[1], 1, ARGV[4])
+return {'ok', redis.call('LLEN', KEYS[1])}
+""").encode()
+
+# ARGV: index, loaded length, sha1 hex of the loaded element, 'before' | 'after', marker, new value.
+LIST_INSERT = (_LIST_GUARD + """
+redis.call('LSET', KEYS[1], ARGV[1], ARGV[5])
+redis.call('LINSERT', KEYS[1], ARGV[4], ARGV[5], ARGV[6])
+local pos = tonumber(ARGV[1])
+if ARGV[4] == 'before' then pos = pos + 1 end
+redis.call('LSET', KEYS[1], pos, cur)
+return {'ok'}
+""").encode()
+
+# KEYS[1] = list; ARGV[1] = 'head' | 'tail'; ARGV[2] = value. A missing key is never re-created by a push.
+LIST_PUSH = b"""
+local t = redis.call('TYPE', KEYS[1]).ok
+if t == 'none' then return {'missing'} end
+if t ~= 'list' then return {'wrongtype', t} end
+if ARGV[1] == 'head' then redis.call('LPUSH', KEYS[1], ARGV[2]) else redis.call('RPUSH', KEYS[1], ARGV[2]) end
+return {'ok'}
+"""
+
+CREATE_LIST = b"""
+if redis.call('EXISTS', KEYS[1]) == 1 then return {'exists'} end
+redis.call('RPUSH', KEYS[1], unpack(ARGV, 2))
+if ARGV[1] ~= '' then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
+return {'ok'}
+"""
+
 SCRIPTS: dict[str, bytes] = {"set_string_cas": SET_STRING_CAS, "hash_set_field": HASH_SET_FIELD,
                              "hash_del_field": HASH_DEL_FIELD, "create_hash": CREATE_HASH,
                              "set_add": SET_ADD, "set_rem": SET_REM, "zset_add": ZSET_ADD,
                              "zset_set_score": ZSET_SET_SCORE, "zset_rem": ZSET_REM,
-                             "create_set": CREATE_SET, "create_zset": CREATE_ZSET}
+                             "create_set": CREATE_SET, "create_zset": CREATE_ZSET,
+                             "list_set": LIST_SET, "list_remove": LIST_REMOVE, "list_insert": LIST_INSERT,
+                             "list_push": LIST_PUSH, "create_list": CREATE_LIST}
 
 
 def sha1(body: bytes) -> str:

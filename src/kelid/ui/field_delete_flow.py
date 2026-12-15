@@ -7,18 +7,21 @@ from typing import Callable
 from kelid.domain import write_results as wr
 from kelid.domain.decoders import escape_name
 from kelid.domain.profile import ConnectionProfile
-from kelid.domain.write_commands import HashDelField, SetRemove, ZsetRemove, plan
+from kelid.domain.write_commands import HashDelField, ListRemove, SetRemove, ZsetRemove, plan
 from kelid.ui.confirm_dialog_presenter import ConfirmHost, ConfirmSpec
 from kelid.ui.edit_targets import EditRequest
 
 
 KINDS = {"hash_delete": ("hash field", "field", "key"), "set_delete": ("set member", "member", "set"),
-         "zset_delete": ("sorted-set member", "member", "sorted set")}
+         "zset_delete": ("sorted-set member", "member", "sorted set"),
+         "list_delete": ("list element", "element", "list")}
 
 
 def delete_command(req: EditRequest):
     if req.kind == "set_delete":
         return SetRemove(req.key, req.field)
+    if req.kind == "list_delete":
+        return ListRemove(req.key, int(req.field), req.total, req.loaded)
     if req.kind == "zset_delete":
         return ZsetRemove(req.key, req.field, req.loaded)
     return HashDelField(req.key, req.field, req.loaded)
@@ -56,6 +59,9 @@ class FieldDeleteFlow:
             self._on_done("key_gone" if r.left == 0 else "saved", cmd.key)
         elif isinstance(r, wr.Conflict):
             n(f"{name} changed since you loaded it, so it was not deleted. Reloaded.")
+            self._on_done("reload", cmd.key)
+        elif isinstance(r, wr.ListChanged):
+            n(f"The list changed since you loaded it ({r.length:,} elements now), so nothing was deleted. Reloaded.")
             self._on_done("reload", cmd.key)
         elif isinstance(r, wr.FieldMissing):
             n(f"{name} was already gone. Nothing was deleted.")

@@ -166,11 +166,13 @@ class ValuePanelPresenter:
             return "Not connected"
         if self._typ == "set":
             return "Set members cannot be edited; add or delete a member instead"
-        if self._typ not in ("string", "hash", "zset") or not self._shown:
+        if self._typ not in ("string", "hash", "zset", "list") or not self._shown:
             return "Only string, hash, set and sorted-set values can be edited in this version"
         if self._busy or self._loading:
             return "Reading the value…"
-        if self._typ in ("hash", "zset"):
+        if self._typ == "list" and self._total is None:
+            return "Reading the value…"
+        if self._typ in ("hash", "zset", "list"):
             if self._sel is None:
                 return "Select a row to edit it"
             if any(len(c) > MAX_EDIT_CELL for c in self._rows[self._sel]):
@@ -186,11 +188,11 @@ class ValuePanelPresenter:
     def _update_edit(self) -> None:
         reason = self._edit_blocker()
         can = self._writable and self._available and self._shown and not self._busy and not self._loading
-        self._view.set_edit_state(self._writable and self._typ in ("string", "hash", "zset"), not reason, reason)
-        coll = self._writable and self._typ in ("hash", "set", "zset")
+        self._view.set_edit_state(self._writable and self._typ in ("string", "hash", "zset", "list"), not reason, reason)
+        coll = self._writable and self._typ in ("hash", "set", "zset", "list")
         self._view.set_collection_actions(coll, coll and can, coll and can and self._sel is not None,
                                           "" if can else "Turn writing on and wait for the data to load",
-                                          "field" if self._typ == "hash" else "member")
+                                          "field" if self._typ == "hash" else "element" if self._typ == "list" else "member")
 
     def on_row_selected(self, display_row: int | None) -> None:
         self._sel = (self._shown_idx[display_row] if display_row is not None and 0 <= display_row < len(self._shown_idx)
@@ -203,6 +205,9 @@ class ValuePanelPresenter:
         if self._typ == "hash":
             f, v = self._rows[self._sel]
             self._edit_host(EditRequest("hash_field", self._key, bytes(f), bytes(v)))
+        elif self._typ == "list":
+            i, v = self._rows[self._sel]
+            self._edit_host(EditRequest("list_edit", self._key, bytes(i), bytes(v), self._total))
         elif self._typ == "zset":
             m, sc = self._rows[self._sel]
             self._edit_host(EditRequest("zset_score", self._key, bytes(m), bytes(sc)))
@@ -210,13 +215,19 @@ class ValuePanelPresenter:
             self._edit_host(EditRequest("string", self._key, None, bytes(self._data)))
 
     def on_add_field(self) -> None:
-        kind = {"hash": "hash_add", "set": "set_add", "zset": "zset_add"}.get(self._typ)
+        kind = {"hash": "hash_add", "set": "set_add", "zset": "zset_add", "list": "list_add"}.get(self._typ)
         if self._writable and self._available and kind and self._edit_host is not None:
-            self._edit_host(EditRequest(kind, self._key))
+            if kind == "list_add":              # the selected row, if any, is the anchor for before / after
+                row = self._rows[self._sel] if self._sel is not None and self._total is not None else None
+                self._edit_host(EditRequest(kind, self._key, bytes(row[0]) if row else None,
+                                            bytes(row[1]) if row else None, self._total))
+            else:
+                self._edit_host(EditRequest(kind, self._key))
 
     def on_delete_field(self) -> None:
-        kind = {"hash": "hash_delete", "set": "set_delete", "zset": "zset_delete"}.get(self._typ)
-        if self._writable and self._available and kind and self._sel is not None and self._edit_host:
+        kind = {"hash": "hash_delete", "set": "set_delete", "zset": "zset_delete", "list": "list_delete"}.get(self._typ)
+        if self._writable and self._available and kind and self._sel is not None and self._edit_host \
+                and (self._typ != "list" or self._total is not None):
             row = self._rows[self._sel]
             loaded = bytes(row[1]) if len(row) > 1 else None
             self._edit_host(EditRequest(kind, self._key, bytes(row[0]), loaded, self._total))

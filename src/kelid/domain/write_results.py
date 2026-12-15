@@ -77,8 +77,15 @@ class Present:
     op_id: int
 
 
+@dataclass(frozen=True)
+class ListChanged:
+    """The list length is not the one that was loaded, so indexes may have shifted. Nothing was written."""
+    op_id: int
+    length: int
+
+
 WriteResult = (Applied | Exists | Rejected | NotSent | OutcomeUnknown | Conflict | Missing | WrongType
-               | FieldMissing | Deleted | Present)
+               | FieldMissing | Deleted | Present | ListChanged)
 
 ERROR_CODES = ("OOM", "NOPERM", "READONLY", "WRONGTYPE")
 

@@ -8,17 +8,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from kelid.domain.decoders import escape_name
-from kelid.domain.write_commands import (CreateHash, CreateSet, CreateZset, HashSetField, SaveString, SetAdd, SetString,
+from kelid.domain.write_commands import (CreateHash, CreateList, CreateSet, CreateZset, HashSetField, ListInsert, ListPush,
+                                         ListSet, SaveString, SetAdd, SetString,
                                          WriteCommand, ZsetAdd, ZsetSetScore, score_problem)
 
 
 @dataclass(frozen=True)
 class EditRequest:
-    kind: str                       # string | hash_field | hash_add | hash_delete | set_add | set_delete | zset_add | zset_score | zset_delete | create
+    kind: str                       # string | hash_field | hash_add | hash_delete | set_add | set_delete | zset_add | zset_score | zset_delete | list_add | list_edit | list_delete | create
     key: bytes | None = None
     field: bytes | None = None
     loaded: bytes | None = None
-    total: int | None = None        # *_delete: member count as loaded, to warn when the last one goes
+    total: int | None = None        # member / element count as loaded (list edits pin it; *_delete warns on the last one)
 
 
 class StringTarget:
@@ -158,12 +159,64 @@ class ZsetScoreTarget:
         return None
 
 
+class ListEditTarget:
+    create, needs_key, needs_field, types = False, False, False, ()
+    done_kind = "saved"
+    title = "Edit list element"
+
+    def __init__(self, key: bytes, index: int, loaded: bytes, total: int):
+        self.key, self.index, self.loaded, self.total = key, index, loaded, total
+        self.label = f"{escape_name(key)}  ·  [{index}]"
+
+    def command(self, name, value, ttl_ms) -> WriteCommand:
+        return ListSet(self.key, self.index, self.total, self.loaded, value)
+
+    def rebase(self, cmd, current: bytes) -> WriteCommand:
+        return ListSet(cmd.key, cmd.index, cmd.total, current, cmd.value)
+
+    def recreate(self, cmd) -> WriteCommand | None:
+        return None
+
+    def overwrite(self, cmd) -> WriteCommand | None:
+        return None
+
+
+class ListAddTarget:
+    """Add an element: at the tail or head, or next to the row that was selected. The chooser holds the position."""
+    create, needs_key, needs_field = False, False, False
+    done_kind = "saved"
+    title = "Add list element"
+
+    def __init__(self, key: bytes, index: int | None, loaded: bytes | None, total: int | None):
+        self.key, self.index, self.loaded, self.total = key, index, loaded, total
+        self.label = escape_name(key)
+        self.types = ("tail", "head") + (("before selected", "after selected") if index is not None else ())
+        self.type = "tail"
+        self.loaded = None                  # the dialog starts empty; the selected element is only the anchor
+        self._anchor = loaded
+
+    def command(self, name, value, ttl_ms) -> WriteCommand:
+        if self.type in ("tail", "head"):
+            return ListPush(self.key, self.type, value, self.total)
+        return ListInsert(self.key, self.index, self.total, self._anchor, value,
+                          "before" if self.type.startswith("before") else "after")
+
+    def rebase(self, cmd, current: bytes) -> WriteCommand:
+        return ListInsert(cmd.key, cmd.index, cmd.total, current, cmd.value, cmd.where)
+
+    def recreate(self, cmd) -> WriteCommand | None:
+        return None
+
+    def overwrite(self, cmd) -> WriteCommand | None:
+        return None
+
+
 class CreateTarget:
     """A new key. ``type`` is chosen in the dialog (string or hash)."""
     create, needs_key, loaded = True, True, None
     done_kind = "created"
     title = "New key"
-    types = ("string", "hash", "set", "zset")
+    types = ("string", "hash", "set", "zset", "list")
 
     def __init__(self, type_: str = "string"):
         self.type = type_
@@ -186,6 +239,8 @@ class CreateTarget:
             return CreateSet(key, (value,), ttl_ms)
         if self.type == "zset":
             return CreateZset(key, ((field, value),), ttl_ms)
+        if self.type == "list":
+            return CreateList(key, (value,), ttl_ms)
         return SetString(key, value, "create", ttl_ms)
 
     def rebase(self, cmd, current: bytes) -> WriteCommand:
@@ -214,4 +269,9 @@ def target_for(req: EditRequest | None):
         return ZsetAddTarget(req.key)
     if req.kind == "zset_score":
         return ZsetScoreTarget(req.key, req.field, req.loaded)
+    if req.kind == "list_edit":
+        return ListEditTarget(req.key, int(req.field), req.loaded, req.total)
+    if req.kind == "list_add":
+        idx = int(req.field) if req.field is not None else None
+        return ListAddTarget(req.key, idx, req.loaded, req.total)
     raise ValueError(f"unknown edit kind {req.kind!r}")

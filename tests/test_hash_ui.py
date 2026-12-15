@@ -72,8 +72,8 @@ def test_strings_still_edit_and_other_types_do_not():
     p.on_edit()
     assert hits == [EditRequest("string", b"k", None, b"abc")] and v.last("set_collection_actions")[0] is False
     p.open(b"l"); s.ok(ValueHead(b"l", "list", -1, 1)); s.ok(Page([[b"0", b"x"]], 0, 1))
-    assert v.last("set_edit_state")[0] is False
-    p.on_edit(); p.on_add_field()
+
+
     assert len(hits) == 1
 
 
@@ -139,7 +139,7 @@ def test_field_gone_and_key_gone_never_recreate():
 def test_create_hash_needs_key_and_field_and_never_overwrites():
     s = S(wr.Applied(1))
     p, v, specs, _, done = mk(s, EditRequest("create"))
-    assert v.types == ["string", "hash", "set", "zset"] and v.field_visible is False
+    assert v.types == ["string", "hash", "set", "zset", "list"] and v.field_visible is False
     p.on_type_changed("hash")
     assert v.field_visible is True
     v.key = "user:1"; v.text = "x"; v.ttl = "60"; p.on_text_changed()

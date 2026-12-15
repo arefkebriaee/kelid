@@ -9,7 +9,7 @@ from kelid.domain.decoders import escape_name
 from kelid.domain.edit_codec import (EscapeError, byte_summary, from_escaped, text_diff, text_edit_blocker,
                                      to_escaped)
 from kelid.domain.profile import ConnectionProfile
-from kelid.domain.write_commands import (HashSetField, SaveString, WriteCommand, ZsetSetScore, plan)
+from kelid.domain.write_commands import (HashSetField, ListSet, SaveString, WriteCommand, ZsetSetScore, plan)
 from kelid.ui.edit_targets import CreateTarget, EditRequest, target_for
 from kelid.ui.confirm_dialog_presenter import ConfirmHost, ConfirmSpec
 from kelid.ui.conflict_dialog_presenter import ConflictHost, ConflictSpec
@@ -82,7 +82,7 @@ class EditDialogPresenter:
         self._refresh()
 
     def on_type_changed(self, type_: str) -> None:
-        if self._create and type_ in self._t.types:
+        if type_ in self._t.types:
             self._t.type = type_
             self._view.set_field_visible(self._t.needs_field)
             self._refresh()
@@ -208,7 +208,7 @@ class EditDialogPresenter:
         """SAFE-005 / -009: the diff and the exact command first; typed profile name on prod."""
         p = plan(cmd)
         details = []
-        if isinstance(cmd, (SaveString, HashSetField, ZsetSetScore)) and getattr(cmd, "loaded", None) is not None:
+        if isinstance(cmd, (SaveString, HashSetField, ZsetSetScore, ListSet)) and getattr(cmd, "loaded", None) is not None:
             s = byte_summary(old, new)
             details += [f"Bytes: {s['old_size']:,} → {s['new_size']:,}; first change at byte {s['first_diff']:,}", ""]
             details += text_diff(old, new)
@@ -251,6 +251,10 @@ class EditDialogPresenter:
             self._exists(cmd)
         elif isinstance(r, wr.FieldMissing):
             v.show_error("The field or member was removed by someone else. Nothing was written. Close and reload.")
+            v.set_save_enabled(False)
+        elif isinstance(r, wr.ListChanged):
+            v.show_error(f"The list changed since you loaded it (it has {r.length:,} elements now). Nothing was "
+                         "written. Close and reload.")
             v.set_save_enabled(False)
         elif isinstance(r, wr.Present):
             v.show_error("That member is already in the set. Nothing was written.")
