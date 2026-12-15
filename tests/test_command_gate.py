@@ -141,8 +141,33 @@ def test_eval_only_with_a_pinned_body():
         CommandGate(pinned_scripts=frozenset({hashlib.sha1(body).hexdigest()})).check(("EVAL", body, b"0"))
 
 
+PINNED_DIGESTS = {
+    "set_string_cas": "3f47bdfdbdf95bf920887e99bf4f628e4f9dfc28",
+    "hash_set_field": "e436ef5d9e8f8ba5754b14cc27879ff72f5117df",
+    "hash_del_field": "182bce6ace0a8310daff9de691cb49dd701b8921",
+    "create_hash": "83eb9caec61f54b81ea6f3d006c37bdab5a87eb5",
+    "set_add": "3291b20f7bd0258be666589fbf6aa3010f96a5aa",
+    "set_rem": "964138c5ed35f33c967f4074940827599fe98d9e",
+    "zset_add": "ee4db686326a71b5d9234068c43db90c28c557e6",
+    "zset_set_score": "f5ddde0917e62d562bab8e2d651871442d4b7951",
+    "zset_rem": "9e9f9901f3a75be88e57f841bf08b9b5a09cf619",
+    "create_set": "17d262d59f1ef40ca8706141e6516cb93837645e",
+    "create_zset": "7727b252c166e3f42054f5e24e489f1479156958",
+    "list_set": "4fca3a7c01a30c806553f0758315bb9afeeda14f",
+    "list_remove": "010986773e953efa44aab09ac30f08227f2af1f6",
+    "list_insert": "f5897f4a027a6db0f52606da52b084dc75fc174d",
+    "list_push": "1ef83f86c4957c00a20bb2846281b7911a541737",
+    "create_list": "79753ac5a10736a15b80b0d0bb8aea374297d85b",
+    "key_unlink": "af0ab9719c36feadf389eecad3f8a7452cb48a80",
+    "key_rename": "3ade8021fcb24dce5a56f8b672031ec824f02b74",
+    "key_ttl": "e9f260597af8ac14ae1db219972892ee407a87da",
+}
+
+
 def test_script_digests_are_pinned():
     """Changing a script body changes its digest: this fails on purpose so the change is reviewed (ADR-0020)."""
     from kelid.domain import scripts
 
+    assert {k: scripts.sha1(v) for k, v in scripts.SCRIPTS.items()} == PINNED_DIGESTS
     assert scripts.sha1(scripts.SET_STRING_CAS) == "3f47bdfdbdf95bf920887e99bf4f628e4f9dfc28"
+    assert scripts.digests() == frozenset(PINNED_DIGESTS.values())          # the gate's registry is exactly this set
