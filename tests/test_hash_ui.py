@@ -35,9 +35,9 @@ def test_hash_actions_follow_write_mode_and_selection():
     p, v, s, hits = open_hash(ROWS, writable=False)
     assert v.last("set_collection_actions")[0] is False and v.last("set_edit_state")[0] is False
     p.set_writable(True)
-    assert v.last("set_collection_actions") == (True, True, False, "")          # add ok, delete needs a selection
+    assert v.last("set_collection_actions") == (True, True, False, "", "field")          # add ok, delete needs a selection
     ed = v.last("set_edit_state")
-    assert ed[0] is True and ed[1] is False and "Select a field" in ed[2]
+    assert ed[0] is True and ed[1] is False and "Select a row" in ed[2]
     p.on_row_selected(1)
     assert v.last("set_collection_actions")[:3] == (True, True, True) and v.last("set_edit_state")[1] is True
     p.on_edit()
@@ -139,7 +139,7 @@ def test_field_gone_and_key_gone_never_recreate():
 def test_create_hash_needs_key_and_field_and_never_overwrites():
     s = S(wr.Applied(1))
     p, v, specs, _, done = mk(s, EditRequest("create"))
-    assert v.types == ["string", "hash"] and v.field_visible is False
+    assert v.types == ["string", "hash", "set", "zset"] and v.field_visible is False
     p.on_type_changed("hash")
     assert v.field_visible is True
     v.key = "user:1"; v.text = "x"; v.ttl = "60"; p.on_text_changed()

@@ -8,16 +8,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from kelid.domain.decoders import escape_name
-from kelid.domain.write_commands import (CreateHash, HashSetField, SaveString, SetString, WriteCommand)
+from kelid.domain.write_commands import (CreateHash, CreateSet, CreateZset, HashSetField, SaveString, SetAdd, SetString,
+                                         WriteCommand, ZsetAdd, ZsetSetScore, score_problem)
 
 
 @dataclass(frozen=True)
 class EditRequest:
-    kind: str                       # string | hash_field | hash_add | hash_delete | create
+    kind: str                       # string | hash_field | hash_add | hash_delete | set_add | set_delete | zset_add | zset_score | zset_delete | create
     key: bytes | None = None
     field: bytes | None = None
     loaded: bytes | None = None
-    total: int | None = None        # hash_delete: HLEN as loaded, to warn when the last field goes
+    total: int | None = None        # *_delete: member count as loaded, to warn when the last one goes
 
 
 class StringTarget:
@@ -85,12 +86,84 @@ class HashAddTarget:
         return None
 
 
+class SetAddTarget:
+    create, needs_key, needs_field, types, loaded = False, False, False, (), None
+    done_kind = "saved"
+    title = "Add set member"
+
+    def __init__(self, key: bytes):
+        self.key = key
+        self.label = escape_name(key)
+
+    def command(self, name, value, ttl_ms) -> WriteCommand:
+        return SetAdd(self.key, value)
+
+    def rebase(self, cmd, current: bytes) -> WriteCommand:
+        return cmd
+
+    def recreate(self, cmd) -> WriteCommand | None:
+        return None
+
+    def overwrite(self, cmd) -> WriteCommand | None:
+        return None
+
+
+class ZsetAddTarget:
+    create, needs_key, needs_field, types, loaded = False, False, True, (), None
+    done_kind = "saved"
+    title = "Add sorted-set member"
+
+    def __init__(self, key: bytes):
+        self.key = key
+        self.label = escape_name(key)
+
+    def check(self, value: bytes) -> str:
+        return score_problem(value)
+
+    def command(self, name, value, ttl_ms) -> WriteCommand:
+        return ZsetAdd(self.key, name, value)
+
+    def rebase(self, cmd, current: bytes) -> WriteCommand:
+        return ZsetSetScore(cmd.key, cmd.field, current, cmd.value)     # the member exists now: this is a score edit
+
+    def recreate(self, cmd) -> WriteCommand | None:
+        return None
+
+    def overwrite(self, cmd) -> WriteCommand | None:
+        return None
+
+
+class ZsetScoreTarget:
+    create, needs_key, needs_field, types = False, False, False, ()
+    done_kind = "saved"
+    title = "Edit member score"
+
+    def __init__(self, key: bytes, member: bytes, loaded: bytes):
+        self.key, self.member, self.loaded = key, member, loaded
+        self.label = f"{escape_name(key)}  ·  {escape_name(member)}"
+
+    def check(self, value: bytes) -> str:
+        return score_problem(value)
+
+    def command(self, name, value, ttl_ms) -> WriteCommand:
+        return ZsetSetScore(self.key, self.member, self.loaded, value)
+
+    def rebase(self, cmd, current: bytes) -> WriteCommand:
+        return ZsetSetScore(cmd.key, cmd.field, current, cmd.value)
+
+    def recreate(self, cmd) -> WriteCommand | None:
+        return None
+
+    def overwrite(self, cmd) -> WriteCommand | None:
+        return None
+
+
 class CreateTarget:
     """A new key. ``type`` is chosen in the dialog (string or hash)."""
     create, needs_key, loaded = True, True, None
     done_kind = "created"
     title = "New key"
-    types = ("string", "hash")
+    types = ("string", "hash", "set", "zset")
 
     def __init__(self, type_: str = "string"):
         self.type = type_
@@ -98,10 +171,22 @@ class CreateTarget:
 
     @property
     def needs_field(self) -> bool:
-        return self.type == "hash"
+        return self.type in ("hash", "zset")
+
+    def check(self, value: bytes) -> str:
+        return score_problem(value) if self.type == "zset" else ""
 
     def command(self, name, value, ttl_ms) -> WriteCommand:
-        raise NotImplementedError                                     # built by the presenter (needs key and field)
+        raise NotImplementedError                                     # create_command builds it (needs key and field)
+
+    def create_command(self, key: bytes, field: bytes | None, value: bytes, ttl_ms: int | None) -> WriteCommand:
+        if self.type == "hash":
+            return CreateHash(key, ((field, value),), ttl_ms)
+        if self.type == "set":
+            return CreateSet(key, (value,), ttl_ms)
+        if self.type == "zset":
+            return CreateZset(key, ((field, value),), ttl_ms)
+        return SetString(key, value, "create", ttl_ms)
 
     def rebase(self, cmd, current: bytes) -> WriteCommand:
         return cmd
@@ -123,4 +208,10 @@ def target_for(req: EditRequest | None):
         return HashFieldTarget(req.key, req.field, req.loaded)
     if req.kind == "hash_add":
         return HashAddTarget(req.key)
+    if req.kind == "set_add":
+        return SetAddTarget(req.key)
+    if req.kind == "zset_add":
+        return ZsetAddTarget(req.key)
+    if req.kind == "zset_score":
+        return ZsetScoreTarget(req.key, req.field, req.loaded)
     raise ValueError(f"unknown edit kind {req.kind!r}")

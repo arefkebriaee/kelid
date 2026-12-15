@@ -71,8 +71,14 @@ class Deleted:
     left: int
 
 
+@dataclass(frozen=True)
+class Present:
+    """A set member to add is already there. Nothing was written."""
+    op_id: int
+
+
 WriteResult = (Applied | Exists | Rejected | NotSent | OutcomeUnknown | Conflict | Missing | WrongType
-               | FieldMissing | Deleted)
+               | FieldMissing | Deleted | Present)
 
 ERROR_CODES = ("OOM", "NOPERM", "READONLY", "WRONGTYPE")
 

@@ -96,7 +96,7 @@ def test_add_field_and_create_hash_through_the_real_dialog(app, sess, raw, prefi
     k = prefix + b"hl:new\x00"
     try:
         v, p, done = open_editor(sess, EditRequest("create"))
-        assert v.type_combo.isVisibleTo(v) and v.type_combo.count() == 2 and not v.field_edit.isVisibleTo(v)
+        assert v.type_combo.isVisibleTo(v) and v.type_combo.count() == 4 and not v.field_edit.isVisibleTo(v)
         v.type_combo.setCurrentText("hash")
         assert v.field_edit.isVisibleTo(v)
         v.key_edit.setText(prefix.decode() + "hl:new\\x00")

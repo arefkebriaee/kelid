@@ -57,8 +57,81 @@ if ARGV[1] ~= '' then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
 return {'ok'}
 """
 
+# ---- sets and sorted sets (R2-D1). Same reply vocabulary as the hash scripts. -----------------------
+# KEYS[1] = set; ARGV[1] = member. Replies {"ok"} | {"missing"} | {"wrongtype", type} | {"present"}.
+SET_ADD = b"""
+local t = redis.call('TYPE', KEYS[1]).ok
+if t == 'none' then return {'missing'} end
+if t ~= 'set' then return {'wrongtype', t} end
+if redis.call('SADD', KEYS[1], ARGV[1]) == 0 then return {'present'} end
+return {'ok'}
+"""
+
+# KEYS[1] = set; ARGV[1] = member. Reply {"ok", members left} (0 = the key is gone) | {"fieldgone"} | ...
+SET_REM = b"""
+local t = redis.call('TYPE', KEYS[1]).ok
+if t == 'none' then return {'missing'} end
+if t ~= 'set' then return {'wrongtype', t} end
+if redis.call('SREM', KEYS[1], ARGV[1]) == 0 then return {'fieldgone'} end
+return {'ok', redis.call('SCARD', KEYS[1])}
+"""
+
+# KEYS[1] = zset; ARGV[1] = member; ARGV[2] = score. A member that exists is a conflict (reply carries its score).
+ZSET_ADD = b"""
+local t = redis.call('TYPE', KEYS[1]).ok
+if t == 'none' then return {'missing'} end
+if t ~= 'zset' then return {'wrongtype', t} end
+local cur = redis.call('ZSCORE', KEYS[1], ARGV[1])
+if cur then return {'conflict', cur} end
+redis.call('ZADD', KEYS[1], ARGV[2], ARGV[1])
+return {'ok'}
+"""
+
+# KEYS[1] = zset; ARGV[1] = member; ARGV[2] = the score the user loaded; ARGV[3] = new score. Scores compare as
+# numbers (the server prints them with its own rules). ZADD without flags keeps the key's TTL.
+ZSET_SET_SCORE = b"""
+local t = redis.call('TYPE', KEYS[1]).ok
+if t == 'none' then return {'missing'} end
+if t ~= 'zset' then return {'wrongtype', t} end
+local cur = redis.call('ZSCORE', KEYS[1], ARGV[1])
+if not cur then return {'fieldgone'} end
+if tonumber(cur) ~= tonumber(ARGV[2]) then return {'conflict', cur} end
+redis.call('ZADD', KEYS[1], ARGV[3], ARGV[1])
+return {'ok'}
+"""
+
+# KEYS[1] = zset; ARGV[1] = member; ARGV[2] = loaded score. Reply {"ok", members left}.
+ZSET_REM = b"""
+local t = redis.call('TYPE', KEYS[1]).ok
+if t == 'none' then return {'missing'} end
+if t ~= 'zset' then return {'wrongtype', t} end
+local cur = redis.call('ZSCORE', KEYS[1], ARGV[1])
+if not cur then return {'fieldgone'} end
+if tonumber(cur) ~= tonumber(ARGV[2]) then return {'conflict', cur} end
+redis.call('ZREM', KEYS[1], ARGV[1])
+return {'ok', redis.call('ZCARD', KEYS[1])}
+"""
+
+# KEYS[1] = new key; ARGV[1] = ttl in ms or ''; ARGV[2..] = members (set) or score, member pairs (zset).
+CREATE_SET = b"""
+if redis.call('EXISTS', KEYS[1]) == 1 then return {'exists'} end
+redis.call('SADD', KEYS[1], unpack(ARGV, 2))
+if ARGV[1] ~= '' then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
+return {'ok'}
+"""
+
+CREATE_ZSET = b"""
+if redis.call('EXISTS', KEYS[1]) == 1 then return {'exists'} end
+redis.call('ZADD', KEYS[1], unpack(ARGV, 2))
+if ARGV[1] ~= '' then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
+return {'ok'}
+"""
+
 SCRIPTS: dict[str, bytes] = {"set_string_cas": SET_STRING_CAS, "hash_set_field": HASH_SET_FIELD,
-                             "hash_del_field": HASH_DEL_FIELD, "create_hash": CREATE_HASH}
+                             "hash_del_field": HASH_DEL_FIELD, "create_hash": CREATE_HASH,
+                             "set_add": SET_ADD, "set_rem": SET_REM, "zset_add": ZSET_ADD,
+                             "zset_set_score": ZSET_SET_SCORE, "zset_rem": ZSET_REM,
+                             "create_set": CREATE_SET, "create_zset": CREATE_ZSET}
 
 
 def sha1(body: bytes) -> str:

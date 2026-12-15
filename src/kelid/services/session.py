@@ -15,7 +15,8 @@ from typing import Callable
 from kelid.domain.profile import ConnectionProfile
 from kelid.services import command_gate
 from kelid.domain import write_results as wr
-from kelid.domain.write_commands import (CreateHash, HashDelField, HashSetField, SaveString, SetString, WriteCommand,
+from kelid.domain.write_commands import (CreateHash, CreateSet, CreateZset, HashDelField, HashSetField, SaveString, SetAdd,
+                                         SetRemove, SetString, WriteCommand, ZsetAdd, ZsetRemove, ZsetSetScore,
                                          plan as write_plan)
 from kelid.services.audit_log import AuditSink, NullAudit, audit_line
 from kelid.services.command_log import CommandLog
@@ -342,7 +343,7 @@ class Session:
             return wr.OutcomeUnknown(op, epoch, str(exc))
         if isinstance(cmd, SetString) and cmd.mode == "create" and reply is None:
             return wr.Exists(op)
-        if isinstance(cmd, (SaveString, HashSetField, HashDelField, CreateHash)):
+        if not isinstance(cmd, SetString):
             return self._script_result(op, reply, cmd)
         return wr.Applied(op)
 
@@ -362,11 +363,13 @@ class Session:
     def _script_result(op: int, reply, cmd=None) -> wr.WriteResult:
         tag = bytes(reply[0]).decode("ascii", "replace") if reply else ""
         if tag == "ok":
-            if isinstance(cmd, HashDelField):
+            if isinstance(cmd, (HashDelField, SetRemove, ZsetRemove)):
                 return wr.Deleted(op, int(reply[1]))
             return wr.Applied(op)
         if tag == "exists":
             return wr.Exists(op)
+        if tag == "present":
+            return wr.Present(op)
         if tag == "fieldgone":
             return wr.FieldMissing(op)
         if tag == "missing":
@@ -409,6 +412,42 @@ class Session:
             if cur == cmd.value:
                 return "matches_new"
             return "matches_old" if cur == cmd.loaded else "different"
+        if isinstance(cmd, (SetAdd, SetRemove)):
+            if not int(x("EXISTS", cmd.key)):
+                return "matches_new" if isinstance(cmd, SetRemove) else "matches_old"
+            if x("TYPE", cmd.key) not in (b"set", "set"):
+                return "different"
+            member = int(x("SISMEMBER", cmd.key, cmd.value if isinstance(cmd, SetAdd) else cmd.field))
+            return "matches_new" if bool(member) == isinstance(cmd, SetAdd) else "matches_old"
+        if isinstance(cmd, (ZsetAdd, ZsetSetScore, ZsetRemove)):
+            if not int(x("EXISTS", cmd.key)):
+                return "matches_new" if isinstance(cmd, ZsetRemove) else "different" if isinstance(cmd, ZsetSetScore) else "matches_old"
+            if x("TYPE", cmd.key) not in (b"zset", "zset"):
+                return "different"
+            cur = x("ZSCORE", cmd.key, cmd.field)
+            cur = None if cur is None else float(cur)
+            if isinstance(cmd, ZsetRemove):
+                return "matches_new" if cur is None else "matches_old" if cur == float(cmd.loaded) else "different"
+            if isinstance(cmd, ZsetAdd):
+                return "matches_old" if cur is None else "matches_new" if cur == float(cmd.value) else "different"
+            if cur is None:
+                return "different"
+            return "matches_new" if cur == float(cmd.value) else "matches_old" if cur == float(cmd.loaded) else "different"
+        if isinstance(cmd, (CreateSet, CreateZset)):
+            if not int(x("EXISTS", cmd.key)):
+                return "matches_old"
+            want = "set" if isinstance(cmd, CreateSet) else "zset"
+            n = len(cmd.members) if isinstance(cmd, CreateSet) else len(cmd.pairs)
+            if x("TYPE", cmd.key) not in (want.encode(), want) or int(x("SCARD" if want == "set" else "ZCARD", cmd.key)) != n:
+                return "different"
+            if isinstance(cmd, CreateSet):
+                ok = all(int(x("SISMEMBER", cmd.key, m)) for m in cmd.members)
+            else:
+                ok = True
+                for m, sc in cmd.pairs:
+                    got = x("ZSCORE", cmd.key, m)
+                    ok = ok and got is not None and float(got) == float(sc)
+            return "matches_new" if ok else "different"
         if isinstance(cmd, CreateHash):
             if not int(x("EXISTS", cmd.key)):
                 return "matches_old"

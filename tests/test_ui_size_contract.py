@@ -77,7 +77,7 @@ def _main(app):
     vp.set_filter_visible(True)
     vp.set_pager(True)
     vp.set_edit_state(True, True, "")
-    vp.set_collection_actions(True, True, True, "")        # worst case: Add field, Delete, Edit and Reload in one row
+    vp.set_collection_actions(True, True, True, "", "member")        # worst case: Add field, Delete, Edit and Reload in one row
     w.add_panel("b", bv)
     w.show_panel("b")
     bv.log_view.set_visible(True)

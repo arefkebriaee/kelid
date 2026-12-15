@@ -96,7 +96,128 @@ class CreateHash:
         return b"".join(len(x).to_bytes(4, "big") + x for f, v in self.fields for x in (f, v))
 
 
-WriteCommand = SetString | SaveString | HashSetField | HashDelField | CreateHash
+def score_problem(raw: bytes) -> str:
+    """'' when ``raw`` is a score the server accepts (a number, inf or -inf; not NaN), else why not."""
+    try:
+        n = float(raw.decode("ascii").strip())
+    except (UnicodeDecodeError, ValueError):
+        return "A score must be a number (for example 1.5, -3, inf)."
+    return "A score cannot be NaN." if n != n else ""
+
+
+def _bytes_all(*xs: object) -> None:
+    if not all(isinstance(x, bytes) for x in xs):
+        raise TypeError("key, members, scores and values must be bytes")
+
+
+@dataclass(frozen=True)
+class SetAdd:
+    """Add one member to a set; if it is already there nothing is written (FR-SET-002)."""
+    key: bytes
+    value: bytes                    # the member
+    mode = "set-add"
+
+    def __post_init__(self):
+        _bytes_all(self.key, self.value)
+
+
+@dataclass(frozen=True)
+class SetRemove:
+    """Remove one member (FR-SET-003). Removing the last member removes the key."""
+    key: bytes
+    field: bytes                    # the member
+    mode = "set-rem"
+    value = b""
+
+    def __post_init__(self):
+        _bytes_all(self.key, self.field)
+
+
+@dataclass(frozen=True)
+class ZsetAdd:
+    """Add a member with a score; a member that exists is a conflict, not an overwrite (FR-ZST-002)."""
+    key: bytes
+    field: bytes                    # the member
+    value: bytes                    # the score, as text
+    mode = "zset-add"
+
+    def __post_init__(self):
+        _bytes_all(self.key, self.field, self.value)
+        if score_problem(self.value):
+            raise ValueError(score_problem(self.value))
+
+
+@dataclass(frozen=True)
+class ZsetSetScore:
+    """Change a member's score, only if it still has the score the user loaded (FR-ZST-003). TTL untouched."""
+    key: bytes
+    field: bytes
+    loaded: bytes                   # the score as loaded
+    value: bytes                    # the new score
+    mode = "zset-set"
+
+    def __post_init__(self):
+        _bytes_all(self.key, self.field, self.loaded, self.value)
+        if score_problem(self.value):
+            raise ValueError(score_problem(self.value))
+
+
+@dataclass(frozen=True)
+class ZsetRemove:
+    """Remove a member, only if it still has the loaded score (FR-ZST-004)."""
+    key: bytes
+    field: bytes
+    loaded: bytes
+    mode = "zset-rem"
+    value = b""
+
+    def __post_init__(self):
+        _bytes_all(self.key, self.field, self.loaded)
+
+
+@dataclass(frozen=True)
+class CreateSet:
+    key: bytes
+    members: tuple[bytes, ...]
+    ttl_ms: int | None = None
+    mode = "create-set"
+
+    def __post_init__(self):
+        if not self.members or len(self.members) > MAX_CREATE_FIELDS or len(set(self.members)) != len(self.members):
+            raise ValueError(f"a set needs 1 to {MAX_CREATE_FIELDS} distinct members")
+        _bytes_all(self.key, *self.members)
+        if self.ttl_ms is not None and self.ttl_ms <= 0:
+            raise ValueError("ttl_ms must be positive")
+
+    @property
+    def value(self) -> bytes:
+        return b"".join(len(m).to_bytes(4, "big") + m for m in self.members)
+
+
+@dataclass(frozen=True)
+class CreateZset:
+    key: bytes
+    pairs: tuple[tuple[bytes, bytes], ...]          # (member, score text)
+    ttl_ms: int | None = None
+    mode = "create-zset"
+
+    def __post_init__(self):
+        if not self.pairs or len(self.pairs) > MAX_CREATE_FIELDS or len({m for m, _ in self.pairs}) != len(self.pairs):
+            raise ValueError(f"a sorted set needs 1 to {MAX_CREATE_FIELDS} distinct members")
+        _bytes_all(self.key, *(x for p in self.pairs for x in p))
+        for _, sc in self.pairs:
+            if score_problem(sc):
+                raise ValueError(score_problem(sc))
+        if self.ttl_ms is not None and self.ttl_ms <= 0:
+            raise ValueError("ttl_ms must be positive")
+
+    @property
+    def value(self) -> bytes:
+        return b"".join(len(x).to_bytes(4, "big") + x for m, sc in self.pairs for x in (m, sc))
+
+
+WriteCommand = (SetString | SaveString | HashSetField | HashDelField | CreateHash | SetAdd | SetRemove | ZsetAdd
+                | ZsetSetScore | ZsetRemove | CreateSet | CreateZset)
 
 
 @dataclass(frozen=True)
@@ -154,6 +275,34 @@ def plan(cmd: WriteCommand) -> WritePlan:
         return WritePlan((step,), "Create hash key", False,
                          f"Runs the pinned script: HSET key with {len(cmd.fields)} field(s)"
                          + (f" and PEXPIRE {cmd.ttl_ms}" if cmd.ttl_ms else "") + ", only if the key does not exist.")
+    ttl = f" and PEXPIRE {cmd.ttl_ms}" if getattr(cmd, "ttl_ms", None) else ""
+    ttl_arg = str(cmd.ttl_ms).encode() if getattr(cmd, "ttl_ms", None) else b""
+    if isinstance(cmd, SetAdd):
+        return WritePlan((evalsha(sc.SET_ADD, cmd.value),), "Add set member", False,
+                         "Runs the pinned script: SADD key member. If the member is already in the set nothing changes.")
+    if isinstance(cmd, SetRemove):
+        return WritePlan((evalsha(sc.SET_REM, cmd.field),), "Remove set member", True,
+                         "Runs the pinned script: SREM key member. Removing the last member removes the key.")
+    if isinstance(cmd, ZsetAdd):
+        return WritePlan((evalsha(sc.ZSET_ADD, cmd.field, cmd.value),), "Add sorted-set member", False,
+                         "Runs the pinned script: ZADD key score member, only if the member is not in the set yet.")
+    if isinstance(cmd, ZsetSetScore):
+        return WritePlan((evalsha(sc.ZSET_SET_SCORE, cmd.field, cmd.loaded, cmd.value),), "Change member score", False,
+                         "Runs the pinned script: ZADD key score member, only if the member still has exactly the "
+                         "score you loaded. The TTL is not touched.")
+    if isinstance(cmd, ZsetRemove):
+        return WritePlan((evalsha(sc.ZSET_REM, cmd.field, cmd.loaded),), "Remove sorted-set member", True,
+                         "Runs the pinned script: ZREM key member, only if the member still has the score you loaded. "
+                         "Removing the last member removes the key.")
+    if isinstance(cmd, CreateSet):
+        return WritePlan((evalsha(sc.CREATE_SET, ttl_arg, *cmd.members),), "Create set key", False,
+                         f"Runs the pinned script: SADD key with {len(cmd.members)} member(s){ttl}, only if the key "
+                         "does not exist.")
+    if isinstance(cmd, CreateZset):
+        flat = [x for m, score in cmd.pairs for x in (score, m)]
+        return WritePlan((evalsha(sc.CREATE_ZSET, ttl_arg, *flat),), "Create sorted-set key", False,
+                         f"Runs the pinned script: ZADD key with {len(cmd.pairs)} member(s){ttl}, only if the key "
+                         "does not exist.")
     raise TypeError(f"no plan for {type(cmd).__name__}")
 
 

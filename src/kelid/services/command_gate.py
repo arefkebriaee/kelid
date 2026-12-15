@@ -24,7 +24,7 @@ WRITE_ALLOWED = frozenset({
     "WATCH", "UNWATCH", "MULTI", "EXEC", "DISCARD",
     "EVALSHA", "EVAL",               # only for a pinned script, see CommandGate.check
     # reads the compare-and-set path needs
-    "GET", "LINDEX", "ZSCORE",
+    "GET", "LINDEX", "ZSCORE", "SISMEMBER",
 })
 
 # Connection setup that redis-py sends by itself; these change the connection, not data.

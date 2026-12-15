@@ -9,7 +9,7 @@ from kelid.domain.decoders import escape_name
 from kelid.domain.edit_codec import (EscapeError, byte_summary, from_escaped, text_diff, text_edit_blocker,
                                      to_escaped)
 from kelid.domain.profile import ConnectionProfile
-from kelid.domain.write_commands import (CreateHash, HashSetField, SaveString, SetString, WriteCommand, plan)
+from kelid.domain.write_commands import (HashSetField, SaveString, WriteCommand, ZsetSetScore, plan)
 from kelid.ui.edit_targets import CreateTarget, EditRequest, target_for
 from kelid.ui.confirm_dialog_presenter import ConfirmHost, ConfirmSpec
 from kelid.ui.conflict_dialog_presenter import ConflictHost, ConflictSpec
@@ -161,6 +161,9 @@ class EditDialogPresenter:
             problems.append("The value is larger than 16 MiB.")
         if self._t.needs_field and self._field_bytes() is None:
             problems.append("Enter a field name (use \\xNN for special bytes).")
+        check = getattr(self._t, "check", None)
+        if check is not None and check(data):
+            problems.append(check(data))
         if self._create:
             if self._key_bytes() is None:
                 problems.append("Enter a key name (use \\xNN for special bytes).")
@@ -191,7 +194,7 @@ class EditDialogPresenter:
             key, ttl, field = self._key_bytes(), self._ttl_ms(), self._field_bytes()
             if key is None or ttl is False or (t.needs_field and field is None):
                 return
-            cmd = (CreateHash(key, ((field, data),), ttl) if t.type == "hash" else SetString(key, data, "create", ttl))
+            cmd = t.create_command(key, field, data, ttl)
         else:
             if self._loaded is not None and data == self._loaded:
                 return
@@ -205,7 +208,7 @@ class EditDialogPresenter:
         """SAFE-005 / -009: the diff and the exact command first; typed profile name on prod."""
         p = plan(cmd)
         details = []
-        if isinstance(cmd, (SaveString, HashSetField)) and getattr(cmd, "loaded", None) is not None:
+        if isinstance(cmd, (SaveString, HashSetField, ZsetSetScore)) and getattr(cmd, "loaded", None) is not None:
             s = byte_summary(old, new)
             details += [f"Bytes: {s['old_size']:,} → {s['new_size']:,}; first change at byte {s['first_diff']:,}", ""]
             details += text_diff(old, new)
@@ -247,8 +250,10 @@ class EditDialogPresenter:
         elif isinstance(r, wr.Exists):
             self._exists(cmd)
         elif isinstance(r, wr.FieldMissing):
-            v.show_error("The field was removed by someone else. Nothing was written. Close and reload to see the hash.")
+            v.show_error("The field or member was removed by someone else. Nothing was written. Close and reload.")
             v.set_save_enabled(False)
+        elif isinstance(r, wr.Present):
+            v.show_error("That member is already in the set. Nothing was written.")
         elif isinstance(r, wr.Conflict):
             self._conflicted(cmd, r.current)
         elif isinstance(r, wr.Missing):

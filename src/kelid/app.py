@@ -73,7 +73,7 @@ def main() -> int:
         lp = CommandLogPresenter(view.log_view, session.log, scheduler, profile.name)
         view.log_view.set_presenter(lp)
         def edit(request, on_done) -> None:
-            if request.kind == "hash_delete":
+            if request.kind in ("hash_delete", "set_delete", "zset_delete"):
                 FieldDeleteFlow(session, watch, profile, ask_confirm, view.show_notice, on_done).start(request)
                 return
             ev = EditDialogView(window)

@@ -295,15 +295,19 @@ class ValuePanelView(QWidget):
         self.edit_btn.setEnabled(enabled)
         self.edit_btn.setToolTip("Edit this value (asks for confirmation before it is saved)" if enabled else tip)
 
-    def set_collection_actions(self, visible: bool, can_add: bool, can_delete: bool, tip: str) -> None:
+    def set_collection_actions(self, visible: bool, can_add: bool, can_delete: bool, tip: str,
+                               noun: str = "field") -> None:
         self._coll_wanted = visible
         for b in (self.add_btn, self.del_btn):
             b.setVisible(visible and self._chrome_on)
+        self.add_btn.setText(f"Add {noun}")
+        self.add_btn.setAccessibleName(f"Add {noun}")
+        self.del_btn.setAccessibleName(f"Delete {noun}")
         self.add_btn.setEnabled(can_add)
         self.del_btn.setEnabled(can_delete)
-        self.add_btn.setToolTip("Add a field to this hash" if can_add else tip)
-        self.del_btn.setToolTip("Delete the selected field (asks for confirmation)" if can_delete
-                                else "Select a field to delete it" if can_add else tip)
+        self.add_btn.setToolTip(f"Add a {noun} to this value" if can_add else tip)
+        self.del_btn.setToolTip(f"Delete the selected {noun} (asks for confirmation)" if can_delete
+                                else f"Select a {noun} to delete it" if can_add else tip)
 
     def set_reload_enabled(self, enabled: bool) -> None:
         self.reload_btn.setEnabled(enabled)

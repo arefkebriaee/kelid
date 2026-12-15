@@ -42,7 +42,7 @@ class ValuePanelView(Protocol):
     def set_reload_enabled(self, enabled: bool) -> None: ...
     def set_freshness(self, text: str, stale: bool, tip: str) -> None: ...      # "Read 14:02:15 · unchanged"
     def set_edit_state(self, visible: bool, enabled: bool, tip: str) -> None: ...   # the Edit button
-    def set_collection_actions(self, visible: bool, can_add: bool, can_delete: bool, tip: str) -> None: ...  # Add / Delete field
+    def set_collection_actions(self, visible: bool, can_add: bool, can_delete: bool, tip: str, noun: str = "field") -> None: ...  # Add / Delete field
 
 
 MAX_EDIT_CELL = 16 * 1024 * 1024
@@ -164,13 +164,15 @@ class ValuePanelPresenter:
             return "Turn writing on to edit"
         if not self._available:
             return "Not connected"
-        if self._typ not in ("string", "hash") or not self._shown:
-            return "Only string and hash values can be edited in this version"
+        if self._typ == "set":
+            return "Set members cannot be edited; add or delete a member instead"
+        if self._typ not in ("string", "hash", "zset") or not self._shown:
+            return "Only string, hash, set and sorted-set values can be edited in this version"
         if self._busy or self._loading:
             return "Reading the value…"
-        if self._typ == "hash":
+        if self._typ in ("hash", "zset"):
             if self._sel is None:
-                return "Select a field to edit it"
+                return "Select a row to edit it"
             if any(len(c) > MAX_EDIT_CELL for c in self._rows[self._sel]):
                 return "This field is too large to edit here"
             return ""
@@ -184,10 +186,11 @@ class ValuePanelPresenter:
     def _update_edit(self) -> None:
         reason = self._edit_blocker()
         can = self._writable and self._available and self._shown and not self._busy and not self._loading
-        self._view.set_edit_state(self._writable and self._typ in ("string", "hash"), not reason, reason)
-        hash_open = self._writable and self._typ == "hash"
-        self._view.set_collection_actions(hash_open, hash_open and can, hash_open and can and self._sel is not None,
-                                          "" if can else "Turn writing on and wait for the data to load")
+        self._view.set_edit_state(self._writable and self._typ in ("string", "hash", "zset"), not reason, reason)
+        coll = self._writable and self._typ in ("hash", "set", "zset")
+        self._view.set_collection_actions(coll, coll and can, coll and can and self._sel is not None,
+                                          "" if can else "Turn writing on and wait for the data to load",
+                                          "field" if self._typ == "hash" else "member")
 
     def on_row_selected(self, display_row: int | None) -> None:
         self._sel = (self._shown_idx[display_row] if display_row is not None and 0 <= display_row < len(self._shown_idx)
@@ -200,17 +203,23 @@ class ValuePanelPresenter:
         if self._typ == "hash":
             f, v = self._rows[self._sel]
             self._edit_host(EditRequest("hash_field", self._key, bytes(f), bytes(v)))
+        elif self._typ == "zset":
+            m, sc = self._rows[self._sel]
+            self._edit_host(EditRequest("zset_score", self._key, bytes(m), bytes(sc)))
         else:
             self._edit_host(EditRequest("string", self._key, None, bytes(self._data)))
 
     def on_add_field(self) -> None:
-        if self._writable and self._available and self._typ == "hash" and self._edit_host is not None:
-            self._edit_host(EditRequest("hash_add", self._key))
+        kind = {"hash": "hash_add", "set": "set_add", "zset": "zset_add"}.get(self._typ)
+        if self._writable and self._available and kind and self._edit_host is not None:
+            self._edit_host(EditRequest(kind, self._key))
 
     def on_delete_field(self) -> None:
-        if self._writable and self._available and self._typ == "hash" and self._sel is not None and self._edit_host:
-            f, v = self._rows[self._sel]
-            self._edit_host(EditRequest("hash_delete", self._key, bytes(f), bytes(v), self._total))
+        kind = {"hash": "hash_delete", "set": "set_delete", "zset": "zset_delete"}.get(self._typ)
+        if self._writable and self._available and kind and self._sel is not None and self._edit_host:
+            row = self._rows[self._sel]
+            loaded = bytes(row[1]) if len(row) > 1 else None
+            self._edit_host(EditRequest(kind, self._key, bytes(row[0]), loaded, self._total))
 
     def refresh_age(self) -> None:
         if self._shown and not self._busy:
