@@ -14,6 +14,7 @@ from kelid.ui import theme
 from kelid.ui.browser_view import BrowserView
 from kelid.ui.command_log_view import CommandLogView
 from kelid.ui.confirm_dialog_view import ConfirmDialogView
+from kelid.ui.prompt_dialog_view import PromptDialogView
 from kelid.ui.conflict_dialog_view import ConflictDialogView
 from kelid.ui.edit_dialog_view import EditDialogView
 from kelid.ui.guide_view import GuideView
@@ -111,6 +112,12 @@ def _views(app):
     cf.set_typed_prompt('Type "x" to confirm')
     cf.resize(*T.MIN_CONFIRM_DIALOG)
     out["confirm"] = cf
+    pr = PromptDialogView()
+    pr.set_presenter(P())
+    pr.set_content("Set expiry", "When should it expire?", "Expiry", "90", "Continue")
+    pr.show_problem("Not understood.")
+    pr.resize(*T.MIN_PROMPT_DIALOG)
+    out["prompt"] = pr
     cl = ConflictDialogView()
     cl.set_presenter(P())
     cl.set_content("k", "a", "b", "c")
@@ -175,6 +182,7 @@ def test_windows_have_minimum_sizes(views):
     assert (g.minimumWidth(), g.minimumHeight()) == T.MIN_GUIDE_DIALOG
     assert views["command_log"].minimumWidth() >= T.MIN_LOG_W
     assert (views["confirm"].minimumWidth(), views["confirm"].minimumHeight()) == T.MIN_CONFIRM_DIALOG
+    assert (views["prompt"].minimumWidth(), views["prompt"].minimumHeight()) == T.MIN_PROMPT_DIALOG
     assert (views["conflict"].minimumWidth(), views["conflict"].minimumHeight()) == T.MIN_CONFLICT_DIALOG
     assert (views["edit"].minimumWidth(), views["edit"].minimumHeight()) == T.MIN_EDIT_DIALOG
 

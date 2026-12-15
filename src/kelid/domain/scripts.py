@@ -181,13 +181,41 @@ if ARGV[1] ~= '' then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
 return {'ok'}
 """
 
+# ---- key operations (R2-A rest). ARGV[1] is the type the user saw: a key replaced by another type is refused. ----
+_KEY_GUARD = """
+local t = redis.call('TYPE', KEYS[1]).ok
+if t == 'none' then return {'missing'} end
+if t ~= ARGV[1] then return {'wrongtype', t} end
+"""
+
+KEY_UNLINK = (_KEY_GUARD + """
+redis.call('UNLINK', KEYS[1])
+return {'ok'}
+""").encode()
+
+# KEYS[1] = source, KEYS[2] = new name; ARGV[2] = 'nx' (refuse if the name is taken) | 'overwrite'. RENAME keeps the TTL.
+KEY_RENAME = (_KEY_GUARD + """
+if ARGV[2] == 'nx' and redis.call('EXISTS', KEYS[2]) == 1 then return {'exists'} end
+redis.call('RENAME', KEYS[1], KEYS[2])
+return {'ok'}
+""").encode()
+
+# ARGV[2] = 'persist' | 'in' (ms from now) | 'at' (unix ms); ARGV[3] = the milliseconds.
+KEY_TTL = (_KEY_GUARD + """
+if ARGV[2] == 'persist' then redis.call('PERSIST', KEYS[1])
+elseif ARGV[2] == 'in' then redis.call('PEXPIRE', KEYS[1], ARGV[3])
+else redis.call('PEXPIREAT', KEYS[1], ARGV[3]) end
+return {'ok'}
+""").encode()
+
 SCRIPTS: dict[str, bytes] = {"set_string_cas": SET_STRING_CAS, "hash_set_field": HASH_SET_FIELD,
                              "hash_del_field": HASH_DEL_FIELD, "create_hash": CREATE_HASH,
                              "set_add": SET_ADD, "set_rem": SET_REM, "zset_add": ZSET_ADD,
                              "zset_set_score": ZSET_SET_SCORE, "zset_rem": ZSET_REM,
                              "create_set": CREATE_SET, "create_zset": CREATE_ZSET,
                              "list_set": LIST_SET, "list_remove": LIST_REMOVE, "list_insert": LIST_INSERT,
-                             "list_push": LIST_PUSH, "create_list": CREATE_LIST}
+                             "list_push": LIST_PUSH, "create_list": CREATE_LIST,
+                             "key_unlink": KEY_UNLINK, "key_rename": KEY_RENAME, "key_ttl": KEY_TTL}
 
 
 def sha1(body: bytes) -> str:

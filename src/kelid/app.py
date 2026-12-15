@@ -19,6 +19,9 @@ from kelid.ui.conflict_dialog_view import ConflictDialogView
 from kelid.ui.edit_dialog_presenter import EditDialogPresenter
 from kelid.ui.edit_dialog_view import EditDialogView
 from kelid.ui.field_delete_flow import FieldDeleteFlow
+from kelid.ui.key_ops_flow import KeyOpsFlow
+from kelid.ui.prompt_dialog_presenter import PromptDialogPresenter, PromptSpec
+from kelid.ui.prompt_dialog_view import PromptDialogView
 from kelid.ui.confirm_dialog_view import ConfirmDialogView
 from kelid.ui.guide_presenter import GuidePresenter
 from kelid.ui.guide_view import GuideView
@@ -63,6 +66,15 @@ def main() -> int:
         view.exec()
         on_choice(chosen[0] if chosen else "cancel")        # Esc / close is a cancel
 
+    def ask_prompt(spec: PromptSpec, on_answer) -> None:
+        view = PromptDialogView(window)
+        answers: list[str] = []
+        presenter = PromptDialogPresenter(view, spec, answers.append)
+        view.set_presenter(presenter)
+        presenter.on_opened()
+        view.exec()
+        on_answer(answers[0] if answers else None)           # Esc / close is a cancel
+
     def open_browser(profile: ConnectionProfile, events) -> BrowserPresenter:
         # the password is read inside the session thread: the keychain may block
         pw = (lambda: secrets.get(profile.id)) if profile.has_password else (lambda: None)
@@ -82,8 +94,12 @@ def main() -> int:
             ep.on_opened()
             ev.exec()
 
+        def key_op(op, key, typ, on_done) -> None:
+            flow = KeyOpsFlow(session, watch, profile, ask_confirm, ask_prompt, view.show_notice, on_done)
+            {"rename": flow.rename, "ttl": flow.ttl, "delete": flow.delete}[op](key, typ)
+
         bp = BrowserPresenter(view, session, watch, profile, events, vp, lp, scheduler, confirm=ask_confirm,
-                              editor=edit)
+                              editor=edit, key_ops=key_op)
         view.set_presenter(bp)
         window.add_panel(profile.id, view)
         bp.on_opened()

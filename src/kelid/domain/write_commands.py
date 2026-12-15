@@ -331,9 +331,67 @@ class CreateList:
         return b"".join(len(m).to_bytes(4, "big") + m for m in self.items)
 
 
+@dataclass(frozen=True)
+class KeyDelete:
+    """UNLINK a key, only if it is still the type the user saw (FR-KEY-016)."""
+    key: bytes
+    typ: str
+    mode = "key-delete"
+    value = b""
+
+    def __post_init__(self):
+        _bytes_all(self.key)
+
+
+@dataclass(frozen=True)
+class KeyRename:
+    """RENAME. ``nx`` refuses a taken name (nothing is written); ``overwrite`` replaces it. The TTL travels (FR-KEY-015)."""
+    key: bytes
+    new_key: bytes
+    typ: str
+    how: str = "nx"
+    mode = "key-rename"
+
+    def __post_init__(self):
+        _bytes_all(self.key, self.new_key)
+        if self.how not in ("nx", "overwrite"):
+            raise ValueError("how must be nx or overwrite")
+        if self.key == self.new_key or not self.new_key:
+            raise ValueError("the new name must be different and not empty")
+
+    @property
+    def field(self) -> bytes:
+        return self.new_key
+
+    @property
+    def value(self) -> bytes:
+        return self.new_key
+
+
+@dataclass(frozen=True)
+class KeyTtl:
+    """Set or remove a key's expiry (FR-KEY-017). how: persist | in (ms from now) | at (unix ms)."""
+    key: bytes
+    typ: str
+    how: str
+    ms: int = 0
+    mode = "key-ttl"
+
+    def __post_init__(self):
+        _bytes_all(self.key)
+        if self.how not in ("persist", "in", "at"):
+            raise ValueError("how must be persist, in or at")
+        if self.how != "persist" and self.ms <= 0:
+            raise ValueError("ms must be positive")
+
+    @property
+    def value(self) -> bytes:
+        return f"{self.how}:{self.ms}".encode()
+
+
 WriteCommand = (SetString | SaveString | HashSetField | HashDelField | CreateHash | SetAdd | SetRemove | ZsetAdd
                 | ZsetSetScore | ZsetRemove | CreateSet | CreateZset | ListSet | ListRemove | ListInsert | ListPush
-                | CreateList)
+                | CreateList | KeyDelete | KeyRename | KeyTtl)
 
 
 @dataclass(frozen=True)
@@ -447,6 +505,22 @@ def plan(cmd: WriteCommand) -> WritePlan:
         return WritePlan((evalsha(sc.CREATE_LIST, ttl_arg, *cmd.items),), "Create list key", False,
                          f"Runs the pinned script: RPUSH key with {len(cmd.items)} element(s){ttl}, only if the key "
                          "does not exist.")
+    if isinstance(cmd, KeyDelete):
+        return WritePlan((evalsha(sc.KEY_UNLINK, cmd.typ.encode()),), "Delete key", True,
+                         f"Runs the pinned script: UNLINK key, only if it is still a {cmd.typ}. The key and all of "
+                         "its data are removed; this cannot be undone.")
+    if isinstance(cmd, KeyRename):
+        step = (b"EVALSHA", sc.sha1(sc.KEY_RENAME).encode(), b"2", cmd.key, cmd.new_key, cmd.typ.encode(), cmd.how.encode())
+        return WritePlan((step,), "Rename key" if cmd.how == "nx" else "Rename key and overwrite the target",
+                         cmd.how == "overwrite",
+                         "Runs the pinned script: " + ("RENAME key newkey, only if newkey does not exist"
+                                                       if cmd.how == "nx" else "RENAME key newkey; an existing newkey is replaced")
+                         + f", and only if the key is still a {cmd.typ}. The TTL moves with the key.")
+    if isinstance(cmd, KeyTtl):
+        how = {"persist": "PERSIST key", "in": f"PEXPIRE key {cmd.ms}", "at": f"PEXPIREAT key {cmd.ms}"}[cmd.how]
+        return WritePlan((evalsha(sc.KEY_TTL, cmd.typ.encode(), cmd.how.encode(), str(cmd.ms).encode()),),
+                         "Remove expiry" if cmd.how == "persist" else "Set expiry", False,
+                         f"Runs the pinned script: {how}, only if the key is still a {cmd.typ}.")
     raise TypeError(f"no plan for {type(cmd).__name__}")
 
 

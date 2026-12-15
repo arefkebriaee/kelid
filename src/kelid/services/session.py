@@ -16,7 +16,7 @@ from kelid.domain.profile import ConnectionProfile
 from kelid.services import command_gate
 from kelid.domain import write_results as wr
 from kelid.domain.write_commands import (CreateHash, CreateList, CreateSet, CreateZset, HashDelField, HashSetField, ListInsert,
-                                         ListPush, ListRemove, ListSet, SaveString, SetAdd, SetRemove, SetString, WriteCommand, ZsetAdd, ZsetRemove, ZsetSetScore,
+                                         KeyDelete, KeyRename, KeyTtl, ListPush, ListRemove, ListSet, SaveString, SetAdd, SetRemove, SetString, WriteCommand, ZsetAdd, ZsetRemove, ZsetSetScore,
                                          plan as write_plan)
 from kelid.services.audit_log import AuditSink, NullAudit, audit_line
 from kelid.services.command_log import CommandLog
@@ -400,6 +400,26 @@ class Session:
         n = len(want)
         return int(self._exec("STRLEN", key)) == n and bytes(self._exec("GETRANGE", key, 0, max(n - 1, 0))) == want
 
+    def _probe_key(self, cmd) -> str:
+        x = self._exec
+
+        def is_type(k: bytes) -> bool:
+            return bool(int(x("EXISTS", k))) and x("TYPE", k) in (cmd.typ.encode(), cmd.typ)
+        if isinstance(cmd, KeyDelete):
+            return "matches_old" if is_type(cmd.key) else "matches_new" if not int(x("EXISTS", cmd.key)) else "different"
+        if isinstance(cmd, KeyRename):
+            if not int(x("EXISTS", cmd.key)):
+                return "matches_new" if is_type(cmd.new_key) else "different"
+            return "matches_old" if is_type(cmd.key) else "different"
+        if not is_type(cmd.key):
+            return "different"
+        pttl = int(x("PTTL", cmd.key))
+        if cmd.how == "persist":
+            return "matches_new" if pttl == -1 else "matches_old"
+        if cmd.how == "at":
+            return "matches_new" if pttl > 0 and abs(pttl - (cmd.ms - int(time.time() * 1000))) <= 2000 else "different"
+        return "matches_new" if 0 < pttl <= cmd.ms + 1000 and pttl >= cmd.ms - 300_000 else "different"
+
     def _probe_list(self, cmd) -> str:
         x = self._exec
         if not int(x("EXISTS", cmd.key)):
@@ -453,6 +473,8 @@ class Session:
             return "matches_old" if cur == cmd.loaded else "different"
         if isinstance(cmd, (ListSet, ListRemove, ListInsert, ListPush, CreateList)):
             return self._probe_list(cmd)
+        if isinstance(cmd, (KeyDelete, KeyRename, KeyTtl)):
+            return self._probe_key(cmd)
         if isinstance(cmd, (SetAdd, SetRemove)):
             if not int(x("EXISTS", cmd.key)):
                 return "matches_new" if isinstance(cmd, SetRemove) else "matches_old"

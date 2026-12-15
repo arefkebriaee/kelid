@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QProgressBar, QSizePolicy, QSplitter,
+from PySide6.QtWidgets import (QComboBox, QFrame, QMenu, QHBoxLayout, QLabel, QLineEdit, QPushButton, QProgressBar, QSizePolicy, QSplitter,
                                QStackedWidget, QVBoxLayout, QWidget)
 
 import html
@@ -197,7 +197,17 @@ class BrowserView(QWidget):
         self.new_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.new_btn.setVisible(False)
         self.new_btn.clicked.connect(lambda: self.presenter.on_new_key())
+        self.key_btn = QPushButton("Key actions")
+        self.key_btn.setObjectName("segBtn")
+        self.key_btn.setAccessibleName("Key actions")
+        self.key_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.key_btn.setVisible(False)
+        menu = QMenu(self.key_btn)
+        for label, op in (("Rename…", "rename"), ("Set expiry…", "ttl"), ("Delete key…", "delete")):
+            menu.addAction(label, lambda op=op: self.presenter.on_key_op(op))
+        self.key_btn.setMenu(menu)
         foot.addWidget(self.selected_label)
+        foot.addWidget(self.key_btn)
         foot.addWidget(self.new_btn)
         foot.addWidget(self.write_btn)
         foot.addWidget(self.log_btn)
@@ -266,6 +276,11 @@ class BrowserView(QWidget):
         self.write_btn.setAccessibleName(self.write_btn.text())
         self.write_btn.setEnabled(can_toggle)
         self.new_btn.setVisible(writing)
+        self.key_btn.setVisible(writing)
+
+    def set_key_actions(self, enabled: bool, tip: str) -> None:
+        self.key_btn.setEnabled(enabled)
+        self.key_btn.setToolTip("Rename, set the expiry of, or delete the open key" if enabled else tip)
 
     def set_connection_state(self, state: str, text: str) -> None:
         glyph = {"connected": "●  ", "reconnecting": "⟳ ", "disconnected": "✕ "}.get(state, "")

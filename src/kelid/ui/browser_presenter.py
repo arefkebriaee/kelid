@@ -51,6 +51,7 @@ class BrowserView(Protocol):
     def discard_staging(self) -> None: ...
     def show_notice(self, text: str) -> None: ...                      # a message that clears itself
     def set_write_state(self, writing: bool, can_toggle: bool) -> None: ...   # badge, toggle and New key buttons
+    def set_key_actions(self, enabled: bool, tip: str) -> None: ...          # the Key actions menu (rename / expiry / delete)
 
 
 class BrowserEvents(Protocol):
@@ -73,11 +74,13 @@ class BrowserPresenter:
                  events: BrowserEvents | None = None, value: ValuePanelPresenter | None = None,
                  log: CommandLogPresenter | None = None, scheduler: Scheduler | None = None,
                  clock: Callable[[], float] = time.time, confirm: ConfirmHost | None = None,
-                 editor: Callable[..., None] | None = None):
+                 editor: Callable[..., None] | None = None, key_ops: Callable[..., None] | None = None):
         self._view = view
         self._log = log
         self._confirm = confirm
         self._editor = editor          # editor(EditRequest, on_done): opens the editor / creator / delete flow
+        self._key_ops = key_ops        # key_ops(op, key, type, on_done): rename / ttl / delete of the open key
+        self._open: tuple[bytes, str] | None = None
         self._writing = False
         self._idle_token = 0
         self._scheduler = scheduler
@@ -233,6 +236,20 @@ class BrowserPresenter:
             self.touch_write_activity()
             self._editor(EditRequest("create"), self._editor_done)
 
+    def on_key_op(self, op: str) -> None:
+        if self._writing and self._key_ops is not None and self._open is not None and self._connected:
+            self.touch_write_activity()
+            self._key_ops(op, self._open[0], self._open[1], self._editor_done)
+
+    def _sync_key_actions(self) -> None:
+        if self._open is None:
+            tip = "Select a key first"
+        elif not self._connected:
+            tip = "Not connected"
+        else:
+            tip = ""
+        self._view.set_key_actions(not tip, tip)
+
     def on_edit_value(self, request: EditRequest) -> None:
         if self._writing and self._editor is not None:
             self.touch_write_activity()
@@ -241,6 +258,8 @@ class BrowserPresenter:
     def _editor_done(self, kind: str, key: bytes) -> None:
         """The editor finished: 'saved' / 'reload' re-read the open value; 'created' refreshes the list and opens it."""
         if kind == "key_gone":
+            self._open = None
+            self._sync_key_actions()
             self._value.clear()
             self.on_refresh_clicked()
         elif kind == "created":
@@ -278,6 +297,7 @@ class BrowserPresenter:
         self._value.set_writable(self._writing)
         self._idle_token += 1
         self._view.set_write_state(self._writing, True)
+        self._sync_key_actions()
         if self._writing and self._profile.env == "prod":
             self._arm_idle_revert()
 
@@ -285,6 +305,8 @@ class BrowserPresenter:
         self.touch_write_activity()
         self._reselect = None
         self._view.show_selected(f"{escape_name(key)}    {typ}    {describe_ttl(ttl)}")
+        self._open = (key, typ)
+        self._sync_key_actions()
         if not self._connected:
             if self._lost:
                 self._value.unavailable()
@@ -295,6 +317,8 @@ class BrowserPresenter:
 
     def on_folder_selected(self, name: str) -> None:
         self._reselect = None
+        self._open = None
+        self._sync_key_actions()
         self._view.show_selected(name)
         self._value.clear()
 
