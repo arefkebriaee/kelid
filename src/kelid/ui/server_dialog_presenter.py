@@ -24,7 +24,7 @@ class ServerForm:
     username: str = ""
     password: str = ""
     env: str = "local"
-    read_only: bool = True
+    preview_writes: bool = True
     color: str = ""
     connect_timeout: str = "10"
     command_timeout: str = "30"
@@ -87,7 +87,7 @@ def validate(form: ServerForm) -> tuple[ConnectionProfile | None, dict[str, str]
         return None, errors
     return ConnectionProfile(
         name=form.name.strip(), host=form.host.strip(), port=port, db=db,
-        username=form.username.strip(), env=form.env, read_only=form.read_only,
+        username=form.username.strip(), env=form.env, preview_writes=form.preview_writes,
         connect_timeout=ct, command_timeout=mt, color=color.upper(),
         tls=form.tls, tls_ca_file=form.tls_ca_file.strip(), tls_cert_file=form.tls_cert_file.strip(),
         tls_key_file=form.tls_key_file.strip(), tls_server_name=form.tls_server_name.strip(),
@@ -98,7 +98,7 @@ def validate(form: ServerForm) -> tuple[ConnectionProfile | None, dict[str, str]
 def form_from_profile(p: ConnectionProfile) -> ServerForm:
     return ServerForm(
         name=p.name, host=p.host, port=str(p.port), db=str(p.db), username=p.username,
-        password="", env=p.env, read_only=p.read_only, color=p.color,
+        password="", env=p.env, preview_writes=p.preview_writes, color=p.color,
         connect_timeout=f"{p.connect_timeout:g}", command_timeout=f"{p.command_timeout:g}",
         tls=p.tls, tls_ca_file=p.tls_ca_file, tls_cert_file=p.tls_cert_file,
         tls_key_file=p.tls_key_file, tls_server_name=p.tls_server_name,

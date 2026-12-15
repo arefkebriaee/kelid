@@ -286,7 +286,7 @@ class EditDialogPresenter:
         spec = ConfirmSpec("Key already exists",
                            f"{escape_name(cmd.key)} already exists. Nothing was written. Overwrite replaces its value "
                            "and removes any TTL; if it is another type, that type is lost.",
-                           tuple(p.lines()), self._profile.name if prod else None, "Overwrite", True)
+                           tuple(p.lines()), self._profile.name if prod else None, "Overwrite", True, decision=True)
         self._confirm(spec, lambda: self._send(over))
 
     def _conflicted(self, cmd, current: bytes) -> None:
@@ -313,7 +313,7 @@ class EditDialogPresenter:
         spec = ConfirmSpec("The key no longer exists",
                            f"{escape_name(cmd.key)} expired or was deleted. Nothing was written. Re-create it with your "
                            "value (no TTL), or discard.", tuple(plan(again).lines()),
-                           self._profile.name if prod else None, "Re-create", False)
+                           self._profile.name if prod else None, "Re-create", False, decision=True)
         self._confirm(spec, lambda: self._send(again))
 
     def on_check(self) -> None:

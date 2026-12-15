@@ -104,7 +104,7 @@ class Session:
         self._lock = threading.Lock()
         self.info: SessionInfo | None = None
         self.log = CommandLog()
-        self.gate = command_gate.CommandGate(pinned_scripts=scripts.digests())   # read-only until set_write_enabled (ADR-0017)
+        self.gate = command_gate.CommandGate(write_enabled=True, pinned_scripts=scripts.digests())   # always writable, typed writes only (ADR-0024)
         self.log.guard = self.gate
         self.ledger = WriteLedger()
         self.audit: AuditSink = audit or NullAudit()
@@ -287,18 +287,6 @@ class Session:
         if self._state is ConnState.RECONNECTING:
             self._token += 1
             self._set_state(ConnState.STOPPED, self._attempt, self._error)
-
-    def set_write_enabled(self, on: bool, typed_name: str | None = None) -> Future:
-        """Switch writing on or off, ordered on the worker thread against in-flight work. Turning it
-        on for a prod-tagged profile needs the profile name typed exactly (SAFE-004). Off needs nothing."""
-        return self._submit_raw(self._set_write_enabled, on, typed_name)
-
-    def _set_write_enabled(self, on: bool, typed_name: str | None) -> bool:
-        if on and self.profile.env == "prod" and typed_name != self.profile.name:
-            raise PermissionError("Type the profile name to leave read-only on a prod server")
-        self.gate.set_write_enabled(on)
-        self.log.marker("-- writing " + ("enabled" if on else "disabled (read-only)"))
-        return self.gate.write_enabled
 
     # ---- writes (ADR-0019, -0021): typed, gated, never retried ------------------------------
     def write(self, cmd: WriteCommand) -> Future:

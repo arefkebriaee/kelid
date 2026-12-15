@@ -1,7 +1,7 @@
 """Qt view for the review / confirm dialog. Only gets/sets widgets and forwards events."""
 from __future__ import annotations
 
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
 
 from kelid.ui import theme
 
@@ -15,13 +15,15 @@ class ConfirmDialogView(QDialog):
         self.body = QLabel(wordWrap=True)
         self.commands = QPlainTextEdit(readOnly=True)
         self.commands.setAccessibleName("Commands that will be sent")
+        self.skip = QCheckBox()
+        self.skip.setVisible(False)
         self.typed_label = QLabel()
         self.typed = QLineEdit()
         self.typed.setAccessibleName("Confirmation text")
         self.ok = QPushButton("Confirm", objectName="primary")
         self.cancel = QPushButton("Cancel")
         self.ok.setEnabled(False)
-        self.ok.clicked.connect(lambda: self.presenter.on_ok(self.typed.text()))
+        self.ok.clicked.connect(lambda: self.presenter.on_ok(self.typed.text(), self.skip.isChecked()))
         self.cancel.clicked.connect(lambda: self.presenter.on_cancel())
         self.typed.textChanged.connect(lambda t: self.presenter.on_typed(t))
         self.typed.returnPressed.connect(lambda: self.ok.isEnabled() and self.ok.click())
@@ -35,6 +37,7 @@ class ConfirmDialogView(QDialog):
         lay.setSpacing(theme.GAP_M)
         lay.addWidget(self.body)
         lay.addWidget(self.commands, 1)
+        lay.addWidget(self.skip)
         lay.addWidget(self.typed_label)
         lay.addWidget(self.typed)
         lay.addLayout(row)
@@ -50,6 +53,12 @@ class ConfirmDialogView(QDialog):
         self.commands.setVisible(bool(commands))
         self.ok.setText(ok_label)
         self.ok.setProperty("destructive", destructive)
+
+    def set_skip_option(self, label: str) -> None:
+        self.skip.setText(label)
+        self.skip.setAccessibleName(label)
+        self.skip.setVisible(bool(label))
+        self.skip.setChecked(False)
 
     def set_typed_prompt(self, prompt: str) -> None:
         self.typed_label.setText(prompt)

@@ -25,7 +25,7 @@ class ConnectionProfile:
     db: int = 0
     username: str = ""
     env: str = "local"
-    read_only: bool = True
+    preview_writes: bool = True      # show the command preview before each write (ADR-0024)
     connect_timeout: float = 10.0
     command_timeout: float = 30.0
     color: str = ""  # empty = use the env color

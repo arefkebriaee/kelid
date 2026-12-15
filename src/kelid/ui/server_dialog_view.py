@@ -33,7 +33,7 @@ class ServerDialogView(QDialog):
         self.password = QLineEdit(echoMode=QLineEdit.EchoMode.Password)
         self.env = style_combo(QComboBox())
         self.env.addItems(ENV_TAGS)
-        self.read_only = QCheckBox("Read-only (recommended)")
+        self.preview_writes = QCheckBox("Show the command preview before each write")
         self.color = QLineEdit(placeholderText="#RRGGBB, empty = environment color")
         self.connect_timeout = QLineEdit()
         self.command_timeout = QLineEdit()
@@ -71,7 +71,7 @@ class ServerDialogView(QDialog):
         main.addRow("Username", self.username)
         main.addRow("Password", self.password)
         main.addRow("Environment", self.env)
-        main.addRow("", self.read_only)
+        main.addRow("", self.preview_writes)
         main.addRow("Color", self.color)
 
         tls_box = QGroupBox("TLS")
@@ -174,7 +174,7 @@ class ServerDialogView(QDialog):
         self.username.setText(f.username)
         self.password.setText(f.password)
         self.env.setCurrentText(f.env)
-        self.read_only.setChecked(f.read_only)
+        self.preview_writes.setChecked(f.preview_writes)
         self.color.setText(f.color)
         self.connect_timeout.setText(f.connect_timeout)
         self.command_timeout.setText(f.command_timeout)
@@ -190,7 +190,7 @@ class ServerDialogView(QDialog):
         return ServerForm(
             name=self.name.text(), host=self.host.text(), port=self.port.text(), db=self.db.text(),
             username=self.username.text(), password=self.password.text(), env=self.env.currentText(),
-            read_only=self.read_only.isChecked(), color=self.color.text(),
+            preview_writes=self.preview_writes.isChecked(), color=self.color.text(),
             connect_timeout=self.connect_timeout.text(), command_timeout=self.command_timeout.text(),
             tls=self.tls.isChecked(), tls_ca_file=self.tls_ca.text(), tls_cert_file=self.tls_cert.text(),
             tls_key_file=self.tls_key.text(), tls_server_name=self.tls_sni.text(),

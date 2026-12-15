@@ -47,7 +47,6 @@ PAIRS = list(zip(NAMES, NAMES[1:] + NAMES[:1]))              # (value, the next 
 def sess(request, proxy):
     s, _, _ = mk_session(proxy, resp=request.param)
     s.connect().result(TIMEOUT)
-    s.set_write_enabled(True).result(TIMEOUT)
     yield s
     s.close()
 

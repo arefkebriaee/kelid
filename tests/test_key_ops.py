@@ -20,7 +20,6 @@ from test_chaos_proxy import TIMEOUT, mk_session, prefix, proxy, raw, wait_for  
 def sess(proxy):
     s, _, _ = mk_session(proxy)
     s.connect().result(TIMEOUT)
-    s.set_write_enabled(True).result(TIMEOUT)
     yield s
     s.close()
 
@@ -258,22 +257,20 @@ def test_prompt_dialog_enables_ok_only_for_usable_text(app):
     assert got == ["fine"]
 
 
-def test_browser_key_menu_follows_write_state_and_selection():
-    from test_write_mode import FakeSession, mk
-    p, view, asked, sess, sched = mk("dev")
+def test_browser_key_menu_follows_selection():
+    from test_write_mode import mk
+    p, view, sess, sched, vp = mk("dev")
     ops = []
     p._key_ops = lambda op, key, typ, done: ops.append((op, key, typ))
     p._connected = True
     p._value.open = lambda key: None
     p.on_key_op("rename")
-    assert ops == []                                              # writing is off
-    p.on_toggle_write()
+    assert ops == []                                              # no key is open yet
     p.on_key_selected(b"k", "hash", -1)
     assert ("set_key_actions", (True, "")) in view.calls
     p.on_key_op("delete")
     p.on_key_op("ttl")
     assert ops == [("delete", b"k", "hash"), ("ttl", b"k", "hash")]
     p.on_folder_selected("dir")
-    assert view.calls[-1][0] != "set_key_actions" or view.calls[-1][1][0] is False
     p.on_key_op("rename")
     assert len(ops) == 2

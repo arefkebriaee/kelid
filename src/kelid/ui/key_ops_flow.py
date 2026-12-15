@@ -63,7 +63,7 @@ class KeyOpsFlow:
         spec = ConfirmSpec("Name already in use",
                            f"{escape_name(cmd.new_key)} already exists on {self._where()}. Nothing was changed. Overwrite "
                            f"replaces it with {escape_name(cmd.key)}; the old value of {escape_name(cmd.new_key)} is lost.",
-                           (*p.lines(), "", p.note), self._typed(), "Overwrite", True)
+                           (*p.lines(), "", p.note), self._typed(), "Overwrite", True, decision=True)
         self._confirm(spec, lambda: self._send(again, f"Renamed to {escape_name(cmd.new_key)}", "created", cmd.new_key))
 
     # ---- TTL ----------------------------------------------------------------------------------------

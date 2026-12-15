@@ -124,7 +124,9 @@ class FakeServer:
 
 def mk_session(port, password=None, db=0):
     prof = ConnectionProfile(name="t", host="127.0.0.1", port=port, db=db, resp="auto", connect_timeout=3, command_timeout=3)
-    return Session(prof, lambda: password)
+    s = Session(prof, lambda: password)
+    s.gate.set_write_enabled(False)        # the log tests prove the read-only form of the gate
+    return s
 
 
 def test_transport_inventory_matches_server_one_to_one_and_masks_password():

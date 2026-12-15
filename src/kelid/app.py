@@ -14,6 +14,7 @@ from kelid.ui.browser_presenter import BrowserPresenter
 from kelid.ui.browser_view import BrowserView
 from kelid.ui.command_log_presenter import CommandLogPresenter
 from kelid.ui.confirm_dialog_presenter import ConfirmDialogPresenter, ConfirmSpec
+from kelid.ui.preview_policy import PreviewPolicy
 from kelid.ui.conflict_dialog_presenter import ConflictDialogPresenter, ConflictSpec
 from kelid.ui.conflict_dialog_view import ConflictDialogView
 from kelid.ui.edit_dialog_presenter import EditDialogPresenter
@@ -84,21 +85,23 @@ def main() -> int:
         view.value_panel.set_presenter(vp)
         lp = CommandLogPresenter(view.log_view, session.log, scheduler, profile.name)
         view.log_view.set_presenter(lp)
+        preview = PreviewPolicy(profile, ask_confirm, store.upsert)
+
         def edit(request, on_done) -> None:
             if request.kind in ("hash_delete", "set_delete", "zset_delete", "list_delete"):
-                FieldDeleteFlow(session, watch, profile, ask_confirm, view.show_notice, on_done).start(request)
+                FieldDeleteFlow(session, watch, profile, preview, view.show_notice, on_done).start(request)
                 return
             ev = EditDialogView(window)
-            ep = EditDialogPresenter(ev, session, watch, profile, ask_confirm, ask_conflict, request, on_done)
+            ep = EditDialogPresenter(ev, session, watch, profile, preview, ask_conflict, request, on_done)
             ev.set_presenter(ep)
             ep.on_opened()
             ev.exec()
 
         def key_op(op, key, typ, on_done) -> None:
-            flow = KeyOpsFlow(session, watch, profile, ask_confirm, ask_prompt, view.show_notice, on_done)
+            flow = KeyOpsFlow(session, watch, profile, preview, ask_prompt, view.show_notice, on_done)
             {"rename": flow.rename, "ttl": flow.ttl, "delete": flow.delete}[op](key, typ)
 
-        bp = BrowserPresenter(view, session, watch, profile, events, vp, lp, scheduler, confirm=ask_confirm,
+        bp = BrowserPresenter(view, session, watch, profile, events, vp, lp, scheduler,
                               editor=edit, key_ops=key_op)
         view.set_presenter(bp)
         window.add_panel(profile.id, view)

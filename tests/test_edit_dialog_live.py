@@ -34,7 +34,6 @@ def open_editor(app, session, key, loaded):
 def sess(proxy):
     s, _, _ = mk_session(proxy)
     s.connect().result(TIMEOUT)
-    s.set_write_enabled(True).result(TIMEOUT)
     yield s
     s.close()
 

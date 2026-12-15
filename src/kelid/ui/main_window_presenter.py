@@ -44,8 +44,6 @@ BrowserOpener = Callable[[ConnectionProfile, "BrowserEvents"], "BrowserPresenter
 
 def row_from_profile(p: ConnectionProfile) -> ServerRow:
     flags = [p.env.upper()]
-    if p.read_only:
-        flags.append("read-only")
     if p.tls:
         flags.append("TLS" + (" (unverified)" if p.tls_skip_verify else ""))
     return ServerRow(p.id, p.name, f"{p.host}:{p.port}  DB {p.db}", p.env, p.effective_color(), " · ".join(flags))

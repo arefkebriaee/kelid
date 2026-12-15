@@ -11,7 +11,6 @@ from kelid.domain.decoders import escape_name
 from kelid.domain.format import age_text, describe_ttl, full_time
 from kelid.services.session import ScanPage, Session, SessionInfo
 from kelid.ui.command_log_presenter import CommandLogPresenter
-from kelid.ui.confirm_dialog_presenter import ConfirmHost, ConfirmSpec
 from kelid.ui.edit_targets import EditRequest
 from kelid.ui.value_panel_presenter import ValuePanelPresenter
 
@@ -66,23 +65,19 @@ class _NoEvents:
 
 
 Watch = Callable[[object, Callable[[object], None]], None]
-IDLE_REVERT_S = 15 * 60       # SAFE-012 default; configurable per profile later (OQ-4)
 
 
 class BrowserPresenter:
     def __init__(self, view: BrowserView, session: Session, watch: Watch, profile: ConnectionProfile,
                  events: BrowserEvents | None = None, value: ValuePanelPresenter | None = None,
                  log: CommandLogPresenter | None = None, scheduler: Scheduler | None = None,
-                 clock: Callable[[], float] = time.time, confirm: ConfirmHost | None = None,
+                 clock: Callable[[], float] = time.time,
                  editor: Callable[..., None] | None = None, key_ops: Callable[..., None] | None = None):
         self._view = view
         self._log = log
-        self._confirm = confirm
         self._editor = editor          # editor(EditRequest, on_done): opens the editor / creator / delete flow
         self._key_ops = key_ops        # key_ops(op, key, type, on_done): rename / ttl / delete of the open key
         self._open: tuple[bytes, str] | None = None
-        self._writing = False
-        self._idle_token = 0
         self._scheduler = scheduler
         self._clock = clock
         self._refreshing = False       # a background rescan is running; the old list stays on screen until it ends
@@ -119,7 +114,7 @@ class BrowserPresenter:
     # ---- events from the view -------------------------------------------------
     def on_opened(self) -> None:
         p = self._profile
-        self._view.set_write_state(False, True)
+        self._value.set_writable(True)
         self._value.set_edit_host(self.on_edit_value)
         self._view.set_identity(p.name, p.env, p.effective_color(), f"{p.host}:{p.port}", p.tls and p.tls_skip_verify)
         if self._log:
@@ -216,30 +211,14 @@ class BrowserPresenter:
         gen = self._gen
         self._watch(self._session.switch_db(db), lambda r: self._on_connected(r, gen))
 
-    # ---- write mode (SAFE-002, -004, -012): read-only unless the user turns writing on -----------------
-    def on_toggle_write(self) -> None:
-        if self._writing:
-            self._set_write(False, None)
-            return
-        if self._confirm is None:
-            return
-        prod = self._profile.env == "prod"
-        name = self._profile.name
-        body = (f"Writing lets this window create and change data on {name} ({self._profile.env}, "
-                f"{self._profile.host}:{self._profile.port}). Every write shows its exact command first."
-                + (" This is a PRODUCTION server." if prod else ""))
-        spec = ConfirmSpec("Enable writing", body, expected=name if prod else None, ok_label="Enable writing")
-        self._confirm(spec, lambda: self._set_write(True, name if prod else None))
-
+    # ---- writing (ADR-0024): every server is always writable; there is no write mode ---------------------
     def on_new_key(self) -> None:
-        if self._writing and self._editor is not None:
-            self.touch_write_activity()
-            self._editor(EditRequest("create"), self._editor_done)
+        if self._editor is not None:
+                self._editor(EditRequest("create"), self._editor_done)
 
     def on_key_op(self, op: str) -> None:
-        if self._writing and self._key_ops is not None and self._open is not None and self._connected:
-            self.touch_write_activity()
-            self._key_ops(op, self._open[0], self._open[1], self._editor_done)
+        if self._key_ops is not None and self._open is not None and self._connected:
+                self._key_ops(op, self._open[0], self._open[1], self._editor_done)
 
     def _sync_key_actions(self) -> None:
         if self._open is None:
@@ -251,9 +230,8 @@ class BrowserPresenter:
         self._view.set_key_actions(not tip, tip)
 
     def on_edit_value(self, request: EditRequest) -> None:
-        if self._writing and self._editor is not None:
-            self.touch_write_activity()
-            self._editor(request, self._editor_done)
+        if self._editor is not None:
+                self._editor(request, self._editor_done)
 
     def _editor_done(self, kind: str, key: bytes) -> None:
         """The editor finished: 'saved' / 'reload' re-read the open value; 'created' refreshes the list and opens it."""
@@ -269,40 +247,7 @@ class BrowserPresenter:
         else:
             self._value.reload()
 
-    def touch_write_activity(self) -> None:
-        """Any use of the window restarts the 15-minute idle timer of a prod session."""
-        if self._writing and self._profile.env == "prod":
-            self._arm_idle_revert()
-
-    def _arm_idle_revert(self) -> None:
-        if self._scheduler is None:
-            return
-        self._idle_token += 1
-        tok = self._idle_token
-        self._scheduler.post_delayed(IDLE_REVERT_S * 1000, lambda: self._idle_revert(tok))
-
-    def _idle_revert(self, tok: int) -> None:
-        if tok == self._idle_token and self._writing:
-            self._set_write(False, None)
-            self._view.show_notice("Writing was turned off after 15 minutes without use")
-
-    def _set_write(self, on: bool, typed: str | None) -> None:
-        self._watch(self._session.set_write_enabled(on, typed), lambda r: self._on_write_state(r))
-
-    def _on_write_state(self, result: object) -> None:
-        if isinstance(result, BaseException):
-            self._view.show_notice(str(result) or "Could not change the write mode")
-            return
-        self._writing = bool(result)
-        self._value.set_writable(self._writing)
-        self._idle_token += 1
-        self._view.set_write_state(self._writing, True)
-        self._sync_key_actions()
-        if self._writing and self._profile.env == "prod":
-            self._arm_idle_revert()
-
     def on_key_selected(self, key: bytes, typ: str, ttl: int) -> None:
-        self.touch_write_activity()
         self._reselect = None
         self._view.show_selected(f"{escape_name(key)}    {typ}    {describe_ttl(ttl)}")
         self._open = (key, typ)

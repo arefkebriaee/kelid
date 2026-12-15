@@ -63,7 +63,6 @@ def _main(app):
     bv.add_keys([f"user:{i}".encode() for i in range(30)], ["hash"] * 30, [-1] * 30)
     bv.finish_keys("alpha", [])
     bv.set_stale(True, "Stale · 14:03")
-    bv.set_write_state(True, True)                 # worst case for the status bar: WRITING, New key, Disable writing
     vp0 = bv.value_panel
     bv.log_view.set_toggle_text("Command log · 10,000")
     bv.info_label.setText("Redis 8.6.3  RESP3  ·  DB 0")
@@ -109,6 +108,7 @@ def _views(app):
     cf = ConfirmDialogView()
     cf.set_presenter(P())
     cf.set_content("Review", "body", ["SET k v"], "Save", False)
+    cf.set_skip_option("Do not show this preview again for this server")
     cf.set_typed_prompt('Type "x" to confirm')
     cf.resize(*T.MIN_CONFIRM_DIALOG)
     out["confirm"] = cf

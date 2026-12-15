@@ -4,8 +4,9 @@ from __future__ import annotations
 TOPICS: list[tuple[str, str]] = [
     ("Welcome", """
 <h2>Welcome to Kelid</h2>
-<p>Kelid is a desktop client for <b>Redis</b> and <b>Valkey</b>. This version is <b>read-only</b>: you can
-connect to servers, browse keys and read values. It can never change your data.</p>
+<p>Kelid is a desktop client for <b>Redis</b> and <b>Valkey</b>. You can
+connect to servers, browse keys, read values, and create and edit keys of every core type. Every server is writable;
+Kelid shows the exact command before each write unless you turn that off for a server.</p>
 <h3>The 30-second tour</h3>
 <ol>
 <li>Add a server: <b>Servers › Add server…</b> (Ctrl+N).</li>
@@ -102,16 +103,20 @@ or <i>no TTL</i>). Hover a key to see its full name.</li>
 keys, only the last one you clicked is shown.</li>
 </ul>
 """),
-    ("Safety (read-only)", """
-<h2>Safety: read-only by design</h2>
+    ("Safety", """
+<h2>Safety</h2>
 <ul>
-<li>Kelid only sends a fixed list of read commands (SCAN, TYPE, TTL, GET-style reads, INFO and similar).
-Anything else is refused inside the app before it reaches the network.</li>
-<li>Nothing you do here can modify, expire or delete keys.</li>
+<li>Kelid sends only a fixed list of read commands and a fixed set of typed write commands (edit, create, rename,
+delete, expiry). Anything else is refused inside the app before it reaches the network.</li>
+<li>Every edit is checked against what is stored right now. If someone else changed the value, you get a conflict
+dialog instead of a silent overwrite. A write is never sent twice; if the reply is lost, Kelid says the outcome is
+unknown and can check it.</li>
+<li>Each write shows its exact command first. In the server settings, or with the checkbox on the preview, you can
+turn the preview off for one server. Overwrite questions and typed confirmations for deleting on a prod server stay.</li>
 <li>Reads are bounded (1 MiB for strings, 500 items for collections) so a huge value cannot freeze the app or the server.</li>
 <li>The <b>environment label and colour</b> at the top of each panel tell you whether you are on prod, stage, dev or local.
 Use <i>prod</i> for production servers, so they always stand out.</li>
-<li>The <b>READ-ONLY</b> badge sits at the bottom left of every panel.</li>
+<li>Every write is recorded in the command log and in an audit file (key and sizes, never the value).</li>
 <li>Passwords are stored only in the OS keyring, never in files or logs.</li>
 </ul>
 <p>Scanning a very large production database still costs the server some work. Prefer narrow patterns there.</p>

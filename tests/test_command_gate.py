@@ -65,37 +65,24 @@ def _session(env="dev", name="stage"):
     return Session(ConnectionProfile(name=name, host="127.0.0.1", port=6391, db=15, env=env), lambda: None)
 
 
-def test_prod_needs_the_typed_name_to_enable_writes_and_off_needs_nothing():
-    s = _session("prod", "kelid-prod")
-    try:
-        for typed in (None, "", "prod", "KELID-PROD"):
-            with pytest.raises(PermissionError):
-                s.set_write_enabled(True, typed).result(5)
-        assert not s.gate.write_enabled
-        assert s.set_write_enabled(True, "kelid-prod").result(5) is True
-        assert s.set_write_enabled(False).result(5) is False
-    finally:
+def test_sessions_are_writable_whatever_the_profile_says_and_have_no_switch():
+    for env in ("prod", "stage", "dev"):
+        s = _session(env, "kelid-prod")
+        assert s.gate.write_enabled
+        assert not hasattr(s, "set_write_enabled")
         s.close()
 
 
-def test_non_prod_enables_without_typing():
-    s = _session("dev")
-    try:
-        assert s.set_write_enabled(True).result(5) is True
-    finally:
-        s.close()
-
-
-def test_sessions_start_read_only_whatever_the_profile_says():
-    for ro in (True, False):
-        s = Session(ConnectionProfile(name="x", host="127.0.0.1", port=6391, read_only=ro), lambda: None)
-        assert not s.gate.write_enabled
-        s.close()
+def test_old_profiles_with_read_only_still_load_and_are_writable():
+    p = ConnectionProfile.from_dict({"name": "old", "read_only": True, "preview_writes": False})
+    assert p.preview_writes is False and not hasattr(p, "read_only")
+    assert ConnectionProfile(name="n").preview_writes is True
 
 
 def test_wire_blocks_redis_py_transactions_on_a_read_only_session():
     """redis-py's own MULTI/EXEC never passes Session._exec; the transport guard must stop it."""
     s = _session()
+    s.gate.set_write_enabled(False)
     try:
         s.connect().result(10)
         before = s.log.write_count

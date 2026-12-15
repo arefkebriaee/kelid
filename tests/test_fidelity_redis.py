@@ -85,6 +85,7 @@ def raw(prefix):
 def sess(request):
     s = Session(ConnectionProfile(name="fid", host=HOST, port=PORT, db=DB, resp=request.param,
                                   connect_timeout=3, command_timeout=10), lambda: None)
+    s.gate.set_write_enabled(False)        # these tests prove the read-only form of the gate (sessions are writable by default)
     info = s.connect().result(TIMEOUT)
     assert info.db == DB and info.protocol == int(request.param)
     yield s

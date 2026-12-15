@@ -1,8 +1,8 @@
 # Kelid
 
-> A desktop client for Redis and Valkey that shows you what is really stored, and never changes it.
+> A desktop client for Redis and Valkey that shows you what is really stored, and changes only what you ask it to.
 
-**Status: pre-alpha, read-only.** Kelid is under active development and has no release yet. This version cannot write to your server: there is no editing, no delete and no console. Expect missing features and rough edges.
+**Status: pre-alpha.** Kelid is under active development and has no release yet. You can browse, create and edit keys of the core types, rename, set expiry and delete. There is no console and no bulk delete yet. Every server is writable, so point it at data you can afford to lose. Expect missing features and rough edges.
 
 Kelid is an independent project. It is not affiliated with Redis Ltd. or the Valkey project.
 
@@ -16,9 +16,9 @@ Kelid is an independent project. It is not affiliated with Redis Ltd. or the Val
 - Reconnects automatically with backoff when the server goes away.
 - Shows a command log of every command Kelid sends. Press F1 in the app for the user guide.
 
-## Safety: read-only by design
+## Safety
 
-Every command passes through one gate that allows a fixed list of read commands and refuses everything else. Kelid does not write to your server, in this version, under any setting.
+Every command passes through one gate that allows a fixed list of read commands and a fixed set of typed write commands, and refuses everything else. Edits are compare-and-set, a write is never sent twice, and each write can show its exact command first (a per-server setting).
 
 ## Run from source
 

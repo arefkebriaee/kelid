@@ -17,7 +17,6 @@ def kk(prefix, n):
 def sess(proxy):
     s, _, _ = mk_session(proxy)
     s.connect().result(TIMEOUT)
-    s.set_write_enabled(True).result(TIMEOUT)
     yield s
     s.close()
 
@@ -129,6 +128,7 @@ def test_create_hash_validation():
 def test_read_only_session_sends_nothing(proxy, raw, prefix):
     s, _, _ = mk_session(proxy)
     k = kk(prefix, "ro")
+    s.gate.set_write_enabled(False)
     try:
         s.connect().result(TIMEOUT)
         m = proxy.mark()

@@ -34,6 +34,7 @@ def test_plan_is_the_exact_command():
 def test_read_only_session_refuses_and_sends_nothing(proxy, raw, prefix):
     k = key(prefix, "ro")
     s = connected(proxy)
+    s.gate.set_write_enabled(False)
     try:
         m = proxy.mark()
         r = s.write(SetString(k, b"v")).result(TIMEOUT)
@@ -48,7 +49,6 @@ def test_create_applies_then_refuses_to_overwrite(proxy, raw, prefix):
     audit = MemoryAudit()
     s = connected(proxy, audit)
     try:
-        s.set_write_enabled(True).result(TIMEOUT)
         a = s.write(SetString(k, b"one", "create", 60_000)).result(TIMEOUT)
         assert isinstance(a, wr.Applied) and raw.get(k) == b"one" and 0 < raw.pttl(k) <= 60_000
         e = s.write(SetString(k, b"two", "create")).result(TIMEOUT)
@@ -69,7 +69,6 @@ def test_value_bytes_are_exact(proxy, raw, prefix):
     k = key(prefix, "bytes")
     s = connected(proxy)
     try:
-        s.set_write_enabled(True).result(TIMEOUT)
         v = bytes(range(256)) + "سلام‌".encode() + b"\xff\xfe"
         assert isinstance(s.write(SetString(k, v)).result(TIMEOUT), wr.Applied)
         assert raw.get(k) == v
@@ -78,12 +77,11 @@ def test_value_bytes_are_exact(proxy, raw, prefix):
         raw.delete(k)
 
 
-def test_writes_stop_when_switched_off(proxy, raw, prefix):
+def test_a_gate_switched_to_read_only_stops_writes(proxy, raw, prefix):
     k = key(prefix, "off")
     s = connected(proxy)
     try:
-        s.set_write_enabled(True).result(TIMEOUT)
-        s.set_write_enabled(False).result(TIMEOUT)
+        s.gate.set_write_enabled(False)
         assert isinstance(s.write(SetString(k, b"v")).result(TIMEOUT), wr.NotSent)
         assert raw.exists(k) == 0
     finally:
@@ -94,7 +92,6 @@ def test_lost_reply_is_unknown_never_resent_and_verifiable(proxy, raw, prefix):
     k = key(prefix, "unknown")
     s = connected(proxy)
     try:
-        s.set_write_enabled(True).result(TIMEOUT)
         m = proxy.mark()
         proxy.arm(lambda c: c[0].upper() == b"SET" and c[1] == k, "drop")       # server applies, reply is lost
         r = s.write(SetString(k, b"applied", "create")).result(TIMEOUT)
@@ -113,7 +110,6 @@ def test_audit_file_has_one_line_per_write_without_values(proxy, raw, prefix, tm
     sink = FileAuditSink(tmp_path / "audit" / "writes.log")
     s = connected(proxy, sink)
     try:
-        s.set_write_enabled(True).result(TIMEOUT)
         s.write(SetString(k, b"secret-value-123")).result(TIMEOUT)
         text = (tmp_path / "audit" / "writes.log").read_text()
         assert len(text.splitlines()) == 1 and "secret-value-123" not in text
