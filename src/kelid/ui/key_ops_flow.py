@@ -10,7 +10,7 @@ from kelid.domain.decoders import escape_name
 from kelid.domain.edit_codec import EscapeError, from_escaped
 from kelid.domain.key_ops import HINT, TtlChoice, parse_ttl
 from kelid.domain.profile import ConnectionProfile
-from kelid.domain.write_commands import KeyDelete, KeyRename, KeyTtl, plan
+from kelid.domain.write_commands import KeyCopy, KeyDelete, KeyRename, KeyTtl, plan
 from kelid.ui.confirm_dialog_presenter import ConfirmHost, ConfirmSpec
 from kelid.ui.prompt_dialog_presenter import PromptHost, PromptSpec
 
@@ -66,6 +66,41 @@ class KeyOpsFlow:
                            (*p.lines(), "", p.note), self._typed(), "Overwrite", True, decision=True)
         self._confirm(spec, lambda: self._send(again, f"Renamed to {escape_name(cmd.new_key)}", "created", cmd.new_key))
 
+    # ---- duplicate (FR-KEY-018) ----------------------------------------------------------------------
+    def duplicate(self, key: bytes, typ: str, ttl: int = -1) -> None:
+        def check(text: str) -> str:
+            try:
+                new = from_escaped(text)
+            except EscapeError as exc:
+                return str(exc)
+            return "Enter a name for the copy." if not new else "That is the current name." if new == key else ""
+        spec = PromptSpec("Duplicate key", f"Name for the copy of {escape_name(key)}. Use \\xNN for special bytes.",
+                          "Name of the copy", escape_name(key) + ":copy", check, "Continue")
+        self._prompt(spec, lambda text: self._duplicate_review(key, typ, from_escaped(text), ttl) if text is not None else None)
+
+    def _duplicate_review(self, key: bytes, typ: str, new: bytes, ttl: int, how: str = "nx") -> None:
+        keep = [True]
+        cmd = KeyCopy(key, new, typ, how, True)
+        p = plan(cmd)
+        has_ttl = ttl >= 0
+
+        def chosen(drop: bool) -> None:
+            keep[0] = not drop
+        spec = ConfirmSpec("Duplicate key", f"Copy {escape_name(key)} to {escape_name(new)} on {self._where()}. If the new "
+                           "name is taken, nothing is changed and you will be asked.", (*p.lines(), "", p.note),
+                           self._typed(), "Duplicate", False, option="Do not copy the TTL: the copy never expires" if has_ttl else "",
+                           on_option=chosen if has_ttl else None)
+        self._confirm(spec, lambda: self._send(KeyCopy(key, new, typ, how, keep[0]), "Copied to " + escape_name(new), "created", new))
+
+    def _overwrite_copy(self, cmd: KeyCopy) -> None:
+        again = KeyCopy(cmd.key, cmd.new_key, cmd.typ, "overwrite", cmd.keep_ttl)
+        p = plan(again)
+        spec = ConfirmSpec("Name already in use",
+                           f"{escape_name(cmd.new_key)} already exists on {self._where()}. Nothing was changed. Overwrite "
+                           f"replaces it with a copy of {escape_name(cmd.key)}; the old value of {escape_name(cmd.new_key)} is lost.",
+                           (*p.lines(), "", p.note), self._typed(), "Overwrite", True, decision=True)
+        self._confirm(spec, lambda: self._send(again, "Copied to " + escape_name(cmd.new_key), "created", cmd.new_key))
+
     # ---- TTL ----------------------------------------------------------------------------------------
     def ttl(self, key: bytes, typ: str) -> None:
         def check(text: str) -> str:
@@ -102,7 +137,7 @@ class KeyOpsFlow:
             n(done_text)
             self._on_done(kind, new_key or cmd.key)
         elif isinstance(r, wr.Exists):
-            self._overwrite(cmd)
+            self._overwrite_copy(cmd) if isinstance(cmd, KeyCopy) else self._overwrite(cmd)
         elif isinstance(r, wr.Missing):
             n(f"{name} no longer exists. Nothing was changed.")
             self._on_done("key_gone", cmd.key)

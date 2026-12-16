@@ -16,7 +16,7 @@ from kelid.domain.profile import ConnectionProfile
 from kelid.services import command_gate
 from kelid.domain import write_results as wr
 from kelid.domain.write_commands import (CreateHash, CreateList, CreateSet, CreateZset, HashDelField, HashSetField, ListInsert,
-                                         KeyDelete, KeyRename, KeyTtl, ListPush, ListRemove, ListSet, SaveString, SetAdd, SetRemove, SetString, WriteCommand, ZsetAdd, ZsetRemove, ZsetSetScore,
+                                         BulkDelete, KeyCopy, KeyDelete, KeyRename, KeyTtl, ListPush, ListRemove, ListSet, SaveString, SetAdd, SetRemove, SetString, WriteCommand, ZsetAdd, ZsetRemove, ZsetSetScore,
                                          plan as write_plan)
 from kelid.services.audit_log import AuditSink, NullAudit, audit_line
 from kelid.services.command_log import CommandLog
@@ -351,6 +351,8 @@ class Session:
     def _script_result(op: int, reply, cmd=None) -> wr.WriteResult:
         tag = bytes(reply[0]).decode("ascii", "replace") if reply else ""
         if tag == "ok":
+            if isinstance(cmd, BulkDelete):
+                return wr.BulkDone(op, int(reply[1]), int(reply[2]), int(reply[3]))
             if isinstance(cmd, (HashDelField, SetRemove, ZsetRemove, ListRemove)):
                 return wr.Deleted(op, int(reply[1]))
             return wr.Applied(op)
@@ -395,6 +397,8 @@ class Session:
             return bool(int(x("EXISTS", k))) and x("TYPE", k) in (cmd.typ.encode(), cmd.typ)
         if isinstance(cmd, KeyDelete):
             return "matches_old" if is_type(cmd.key) else "matches_new" if not int(x("EXISTS", cmd.key)) else "different"
+        if isinstance(cmd, KeyCopy):
+            return "matches_new" if is_type(cmd.new_key) else "matches_old" if cmd.how == "nx" else "different"
         if isinstance(cmd, KeyRename):
             if not int(x("EXISTS", cmd.key)):
                 return "matches_new" if is_type(cmd.new_key) else "different"
@@ -461,7 +465,9 @@ class Session:
             return "matches_old" if cur == cmd.loaded else "different"
         if isinstance(cmd, (ListSet, ListRemove, ListInsert, ListPush, CreateList)):
             return self._probe_list(cmd)
-        if isinstance(cmd, (KeyDelete, KeyRename, KeyTtl)):
+        if isinstance(cmd, BulkDelete):
+            return "different"                      # a batch is not re-checked key by key; the report says so
+        if isinstance(cmd, (KeyDelete, KeyRename, KeyTtl, KeyCopy)):
             return self._probe_key(cmd)
         if isinstance(cmd, (SetAdd, SetRemove)):
             if not int(x("EXISTS", cmd.key)):

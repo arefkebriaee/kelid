@@ -148,6 +148,8 @@ PINNED_DIGESTS = {
     "key_unlink": "af0ab9719c36feadf389eecad3f8a7452cb48a80",
     "key_rename": "3ade8021fcb24dce5a56f8b672031ec824f02b74",
     "key_ttl": "e9f260597af8ac14ae1db219972892ee407a87da",
+    "key_copy": "c4a2a7bb6d348f3dd5150042d59a37af53f022cb",
+    "keys_unlink": "9d3bcb36ae6bb021edd07db133b52b2439f9faa5",
 }
 
 

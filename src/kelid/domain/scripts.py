@@ -208,6 +208,34 @@ else redis.call('PEXPIREAT', KEYS[1], ARGV[3]) end
 return {'ok'}
 """).encode()
 
+# KEYS[1] = source, KEYS[2] = copy; ARGV[2] = 'nx' | 'overwrite'; ARGV[3] = 'keep' (the copy gets the TTL) | 'drop'.
+# COPY where the server has it (6.2 and later, Valkey), otherwise DUMP + RESTORE (FR-KEY-018).
+KEY_COPY = (_KEY_GUARD + """
+if ARGV[2] == 'nx' and redis.call('EXISTS', KEYS[2]) == 1 then return {'exists'} end
+local copied = pcall(redis.call, 'COPY', KEYS[1], KEYS[2], 'REPLACE')
+if not copied then
+  local pttl = redis.call('PTTL', KEYS[1])
+  local payload = redis.call('DUMP', KEYS[1])
+  if not payload then return {'missing'} end
+  redis.call('RESTORE', KEYS[2], pttl > 0 and pttl or 0, payload, 'REPLACE')
+end
+if ARGV[3] == 'drop' then redis.call('PERSIST', KEYS[2]) end
+return {'ok'}
+""").encode()
+
+# KEYS = a batch of keys; ARGV[i] = the type the user saw for KEYS[i]. A key that is gone is counted, a key that is
+# now another type is left alone. Reply {'ok', deleted, gone, changed} (FR-KEY-019, -020).
+KEYS_UNLINK = b"""
+local deleted, gone, changed = 0, 0, 0
+for i, k in ipairs(KEYS) do
+  local t = redis.call('TYPE', k).ok
+  if t == 'none' then gone = gone + 1
+  elseif t ~= ARGV[i] then changed = changed + 1
+  else redis.call('UNLINK', k); deleted = deleted + 1 end
+end
+return {'ok', deleted, gone, changed}
+"""
+
 SCRIPTS: dict[str, bytes] = {"set_string_cas": SET_STRING_CAS, "hash_set_field": HASH_SET_FIELD,
                              "hash_del_field": HASH_DEL_FIELD, "create_hash": CREATE_HASH,
                              "set_add": SET_ADD, "set_rem": SET_REM, "zset_add": ZSET_ADD,
@@ -215,7 +243,8 @@ SCRIPTS: dict[str, bytes] = {"set_string_cas": SET_STRING_CAS, "hash_set_field":
                              "create_set": CREATE_SET, "create_zset": CREATE_ZSET,
                              "list_set": LIST_SET, "list_remove": LIST_REMOVE, "list_insert": LIST_INSERT,
                              "list_push": LIST_PUSH, "create_list": CREATE_LIST,
-                             "key_unlink": KEY_UNLINK, "key_rename": KEY_RENAME, "key_ttl": KEY_TTL}
+                             "key_unlink": KEY_UNLINK, "key_rename": KEY_RENAME, "key_ttl": KEY_TTL,
+                             "key_copy": KEY_COPY, "keys_unlink": KEYS_UNLINK}
 
 
 def sha1(body: bytes) -> str:

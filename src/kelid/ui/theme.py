@@ -64,6 +64,7 @@ MIN_CONFIRM_DIALOG = (560, 420)
 MIN_CONFLICT_DIALOG = (760, 380)
 MIN_EDIT_DIALOG = (640, 440)
 MIN_PROMPT_DIALOG = (480, 220)
+MIN_BULK_DIALOG = (640, 480)
 
 CHECK_ICON = (Path(__file__).parent / "assets" / "check.svg").as_posix()
 CHEVRON_ICON = (Path(__file__).parent / "assets" / "chevron.svg").as_posix()

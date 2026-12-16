@@ -18,13 +18,15 @@ class ConfirmDialogView(QDialog):
         self.commands.setAccessibleName("Commands that will be sent")
         self.skip = QCheckBox()
         self.skip.setVisible(False)
+        self.option = QCheckBox()
+        self.option.setVisible(False)
         self.typed_label = QLabel()
         self.typed = QLineEdit()
         self.typed.setAccessibleName("Confirmation text")
         self.ok = QPushButton("Confirm", objectName="primary")
         self.cancel = QPushButton("Cancel")
         self.ok.setEnabled(False)
-        self.ok.clicked.connect(lambda: self.presenter.on_ok(self.typed.text(), self.skip.isChecked()))
+        self.ok.clicked.connect(lambda: self.presenter.on_ok(self.typed.text(), self.skip.isChecked(), self.option.isChecked()))
         self.cancel.clicked.connect(lambda: self.presenter.on_cancel())
         self.typed.textChanged.connect(lambda t: self.presenter.on_typed(t))
         self.typed.returnPressed.connect(lambda: self.ok.isEnabled() and self.ok.click())
@@ -38,6 +40,7 @@ class ConfirmDialogView(QDialog):
         lay.setSpacing(theme.GAP_M)
         lay.addWidget(self.body)
         lay.addWidget(self.commands, 1)
+        lay.addWidget(self.option)
         lay.addWidget(self.skip)
         lay.addWidget(self.typed_label)
         lay.addWidget(self.typed)
@@ -60,6 +63,12 @@ class ConfirmDialogView(QDialog):
         self.skip.setAccessibleName(label)
         self.skip.setVisible(bool(label))
         self.skip.setChecked(False)
+
+    def set_option(self, label: str) -> None:
+        self.option.setText(label)
+        self.option.setAccessibleName(label)
+        self.option.setVisible(bool(label))
+        self.option.setChecked(False)
 
     def set_typed_prompt(self, prompt: str) -> None:
         self.typed_label.setText(prompt)

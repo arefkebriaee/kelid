@@ -191,8 +191,12 @@ class BrowserView(QWidget):
         self.key_btn.setAccessibleName("Key actions")
         self.key_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         menu = QMenu(self.key_btn)
-        for label, op in (("Rename…", "rename"), ("Set expiry…", "ttl"), ("Delete key…", "delete")):
-            menu.addAction(label, lambda op=op: self.presenter.on_key_op(op))
+        self._key_acts = [menu.addAction(label, lambda op=op: self.presenter.on_key_op(op))
+                          for label, op in (("Rename…", "rename"), ("Duplicate…", "duplicate"), ("Set expiry…", "ttl"),
+                                            ("Delete key…", "delete"))]
+        menu.addSeparator()
+        self._bulk_act = menu.addAction("Delete keys by pattern…", lambda: self.presenter.on_bulk_delete())
+        self._key_on = self._bulk_on = False
         self.key_btn.setMenu(menu)
         foot.addWidget(self.selected_label)
         foot.addWidget(self.key_btn)
@@ -255,8 +259,20 @@ class BrowserView(QWidget):
         self.warn.setVisible(tls_unverified)
 
     def set_key_actions(self, enabled: bool, tip: str) -> None:
-        self.key_btn.setEnabled(enabled)
-        self.key_btn.setToolTip("Rename, set the expiry of, or delete the open key" if enabled else tip)
+        self._key_on = enabled
+        for a in self._key_acts:
+            a.setEnabled(enabled)
+        self._sync_key_button(tip)
+
+    def set_bulk_action(self, enabled: bool) -> None:
+        self._bulk_on = enabled
+        self._bulk_act.setEnabled(enabled)
+        self._sync_key_button("Not connected")
+
+    def _sync_key_button(self, tip: str) -> None:
+        self.key_btn.setEnabled(self._key_on or self._bulk_on)
+        self.key_btn.setToolTip("Rename, duplicate, set the expiry of, or delete the open key; delete many keys by pattern"
+                                if self._key_on else "Delete many keys by pattern, or select a key for more" if self._bulk_on else tip)
 
     def set_connection_state(self, state: str, text: str) -> None:
         glyph = {"connected": "●  ", "reconnecting": "⟳ ", "disconnected": "✕ "}.get(state, "")

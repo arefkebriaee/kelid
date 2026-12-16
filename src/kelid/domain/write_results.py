@@ -84,8 +84,17 @@ class ListChanged:
     length: int
 
 
+@dataclass(frozen=True)
+class BulkDone:
+    """One batch of a bulk delete ran: ``deleted`` removed, ``gone`` already missing, ``changed`` left alone (type changed)."""
+    op_id: int
+    deleted: int
+    gone: int
+    changed: int
+
+
 WriteResult = (Applied | Exists | Rejected | NotSent | OutcomeUnknown | Conflict | Missing | WrongType
-               | FieldMissing | Deleted | Present | ListChanged)
+               | FieldMissing | Deleted | Present | ListChanged | BulkDone)
 
 ERROR_CODES = ("OOM", "NOPERM", "READONLY", "WRONGTYPE")
 

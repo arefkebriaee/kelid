@@ -20,6 +20,8 @@ from kelid.ui.conflict_dialog_view import ConflictDialogView
 from kelid.ui.edit_dialog_presenter import EditDialogPresenter
 from kelid.ui.edit_dialog_view import EditDialogView
 from kelid.ui.field_delete_flow import FieldDeleteFlow
+from kelid.ui.bulk_delete_dialog_presenter import BulkDeletePresenter
+from kelid.ui.bulk_delete_dialog_view import BulkDeleteDialogView
 from kelid.ui.key_ops_flow import KeyOpsFlow
 from kelid.ui.prompt_dialog_presenter import PromptDialogPresenter, PromptSpec
 from kelid.ui.prompt_dialog_view import PromptDialogView
@@ -97,12 +99,29 @@ def main() -> int:
             ep.on_opened()
             ev.exec()
 
-        def key_op(op, key, typ, on_done) -> None:
+        def key_op(op, key, typ, on_done, ttl=-1) -> None:
             flow = KeyOpsFlow(session, watch, profile, preview, ask_prompt, view.show_notice, on_done)
-            {"rename": flow.rename, "ttl": flow.ttl, "delete": flow.delete}[op](key, typ)
+            if op == "duplicate":
+                flow.duplicate(key, typ, ttl)
+            else:
+                {"rename": flow.rename, "ttl": flow.ttl, "delete": flow.delete}[op](key, typ)
+
+        def bulk(pattern, types, on_done) -> None:
+            def start(text) -> None:
+                if text is None:
+                    return
+                dv = BulkDeleteDialogView(window)
+                dp = BulkDeletePresenter(dv, session, watch, profile, text, types, on_done)
+                dv.set_presenter(dp)
+                dp.on_opened()
+                dv.exec()
+            spec = PromptSpec("Delete keys by pattern", "Which keys? Use a glob pattern: * any characters, ? one character, "
+                              "[ab] a set. Nothing is deleted until you have seen the list and confirmed.", "Key pattern",
+                              pattern or "", lambda t: "" if t.strip() else "Enter a pattern (* matches every key).", "Find keys")
+            ask_prompt(spec, start)
 
         bp = BrowserPresenter(view, session, watch, profile, events, vp, lp, scheduler,
-                              editor=edit, key_ops=key_op)
+                              editor=edit, key_ops=key_op, bulk=bulk)
         view.set_presenter(bp)
         window.add_panel(profile.id, view)
         bp.on_opened()

@@ -51,6 +51,7 @@ class BrowserView(Protocol):
     def show_notice(self, text: str) -> None: ...                      # a message that clears itself
     def set_write_state(self, writing: bool, can_toggle: bool) -> None: ...   # badge, toggle and New key buttons
     def set_key_actions(self, enabled: bool, tip: str) -> None: ...          # the Key actions menu (rename / expiry / delete)
+    def set_bulk_action(self, enabled: bool) -> None: ...                    # "Delete keys by pattern…" needs no open key
 
 
 class BrowserEvents(Protocol):
@@ -72,12 +73,15 @@ class BrowserPresenter:
                  events: BrowserEvents | None = None, value: ValuePanelPresenter | None = None,
                  log: CommandLogPresenter | None = None, scheduler: Scheduler | None = None,
                  clock: Callable[[], float] = time.time,
-                 editor: Callable[..., None] | None = None, key_ops: Callable[..., None] | None = None):
+                 editor: Callable[..., None] | None = None, key_ops: Callable[..., None] | None = None,
+                 bulk: Callable[..., None] | None = None):
         self._view = view
         self._log = log
         self._editor = editor          # editor(EditRequest, on_done): opens the editor / creator / delete flow
         self._key_ops = key_ops        # key_ops(op, key, type, on_done): rename / ttl / delete of the open key
+        self._bulk = bulk              # bulk(pattern, types, on_done): the bulk-delete dialog
         self._open: tuple[bytes, str] | None = None
+        self._open_ttl = -1
         self._scheduler = scheduler
         self._clock = clock
         self._refreshing = False       # a background rescan is running; the old list stays on screen until it ends
@@ -218,7 +222,19 @@ class BrowserPresenter:
 
     def on_key_op(self, op: str) -> None:
         if self._key_ops is not None and self._open is not None and self._connected:
+            if op == "duplicate":
+                self._key_ops(op, self._open[0], self._open[1], self._editor_done, ttl=self._open_ttl)
+            else:
                 self._key_ops(op, self._open[0], self._open[1], self._editor_done)
+
+    def on_bulk_delete(self) -> None:
+        if self._bulk is not None and self._connected and not self._closed:
+            self._bulk(self._pattern, set(self._types), self._bulk_done)
+
+    def _bulk_done(self, deleted: int) -> None:
+        self.on_refresh_clicked()
+        if self._open is not None:
+            self._value.reload()
 
     def _sync_key_actions(self) -> None:
         if self._open is None:
@@ -228,6 +244,7 @@ class BrowserPresenter:
         else:
             tip = ""
         self._view.set_key_actions(not tip, tip)
+        self._view.set_bulk_action(self._connected and not self._closed)
 
     def on_edit_value(self, request: EditRequest) -> None:
         if self._editor is not None:
@@ -251,6 +268,7 @@ class BrowserPresenter:
         self._reselect = None
         self._view.show_selected(f"{escape_name(key)}    {typ}    {describe_ttl(ttl)}")
         self._open = (key, typ)
+        self._open_ttl = ttl
         self._sync_key_actions()
         if not self._connected:
             if self._lost:

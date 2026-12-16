@@ -389,9 +389,64 @@ class KeyTtl:
         return f"{self.how}:{self.ms}".encode()
 
 
+@dataclass(frozen=True)
+class KeyCopy:
+    """Copy a key to a new name (FR-KEY-018). ``nx`` refuses a taken name; ``overwrite`` replaces it. ``keep_ttl`` false
+    gives the copy no expiry."""
+    key: bytes
+    new_key: bytes
+    typ: str
+    how: str = "nx"
+    keep_ttl: bool = True
+    mode = "key-copy"
+
+    def __post_init__(self):
+        _bytes_all(self.key, self.new_key)
+        if self.how not in ("nx", "overwrite"):
+            raise ValueError("how must be nx or overwrite")
+        if self.key == self.new_key or not self.new_key:
+            raise ValueError("the new name must be different and not empty")
+
+    @property
+    def field(self) -> bytes:
+        return self.new_key
+
+    @property
+    def value(self) -> bytes:
+        return self.new_key
+
+
+MAX_BULK_BATCH = 500              # keys per script call
+
+
+@dataclass(frozen=True)
+class BulkDelete:
+    """UNLINK one batch of keys, each only if it is still the type that was listed (FR-KEY-019, -020)."""
+    keys: tuple[bytes, ...]
+    types: tuple[str, ...]
+    mode = "bulk-delete"
+
+    def __post_init__(self):
+        if not self.keys or len(self.keys) > MAX_BULK_BATCH or len(self.keys) != len(self.types):
+            raise ValueError(f"a batch has 1 to {MAX_BULK_BATCH} keys, each with its type")
+        _bytes_all(*self.keys)
+
+    @property
+    def key(self) -> bytes:                       # the first key stands for the batch in the audit and the log
+        return self.keys[0]
+
+    @property
+    def field(self) -> bytes:
+        return f"{len(self.keys)} keys".encode()
+
+    @property
+    def value(self) -> bytes:
+        return b"".join(len(k).to_bytes(4, "big") + k for k in self.keys)
+
+
 WriteCommand = (SetString | SaveString | HashSetField | HashDelField | CreateHash | SetAdd | SetRemove | ZsetAdd
                 | ZsetSetScore | ZsetRemove | CreateSet | CreateZset | ListSet | ListRemove | ListInsert | ListPush
-                | CreateList | KeyDelete | KeyRename | KeyTtl)
+                | CreateList | KeyDelete | KeyRename | KeyTtl | KeyCopy | BulkDelete)
 
 
 @dataclass(frozen=True)
@@ -516,6 +571,21 @@ def plan(cmd: WriteCommand) -> WritePlan:
                          "Runs the pinned script: " + ("RENAME key newkey, only if newkey does not exist"
                                                        if cmd.how == "nx" else "RENAME key newkey; an existing newkey is replaced")
                          + f", and only if the key is still a {cmd.typ}. The TTL moves with the key.")
+    if isinstance(cmd, KeyCopy):
+        step = (b"EVALSHA", sc.sha1(sc.KEY_COPY).encode(), b"2", cmd.key, cmd.new_key, cmd.typ.encode(), cmd.how.encode(),
+                b"keep" if cmd.keep_ttl else b"drop")
+        return WritePlan((step,), "Duplicate key" if cmd.how == "nx" else "Duplicate key and overwrite the target",
+                         cmd.how == "overwrite",
+                         "Runs the pinned script: COPY key newkey (DUMP and RESTORE on a server without COPY), "
+                         + ("only if newkey does not exist" if cmd.how == "nx" else "an existing newkey is replaced")
+                         + f", and only if the key is still a {cmd.typ}. "
+                         + ("The copy keeps the TTL." if cmd.keep_ttl else "The copy has no TTL."))
+    if isinstance(cmd, BulkDelete):
+        step = (b"EVALSHA", sc.sha1(sc.KEYS_UNLINK).encode(), str(len(cmd.keys)).encode(), *cmd.keys,
+                *(t.encode() for t in cmd.types))
+        return WritePlan((step,), f"Delete {len(cmd.keys)} keys", True,
+                         f"Runs the pinned script: UNLINK for each of {len(cmd.keys)} keys, each only if it is still "
+                         "the type that was listed. Keys already gone are counted, not an error.")
     if isinstance(cmd, KeyTtl):
         how = {"persist": "PERSIST key", "in": f"PEXPIRE key {cmd.ms}", "at": f"PEXPIREAT key {cmd.ms}"}[cmd.how]
         return WritePlan((evalsha(sc.KEY_TTL, cmd.typ.encode(), cmd.how.encode(), str(cmd.ms).encode()),),
