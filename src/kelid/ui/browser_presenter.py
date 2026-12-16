@@ -74,11 +74,13 @@ class BrowserPresenter:
                  log: CommandLogPresenter | None = None, scheduler: Scheduler | None = None,
                  clock: Callable[[], float] = time.time,
                  editor: Callable[..., None] | None = None, key_ops: Callable[..., None] | None = None,
-                 bulk: Callable[..., None] | None = None):
+                 bulk: Callable[..., None] | None = None, console: Callable[[], None] | None = None,
+                 console_close: Callable[[], None] | None = None):
         self._view = view
         self._log = log
         self._editor = editor          # editor(EditRequest, on_done): opens the editor / creator / delete flow
         self._key_ops = key_ops        # key_ops(op, key, type, on_done): rename / ttl / delete of the open key
+        self._console, self._console_close = console, console_close   # the console window: open / close
         self._bulk = bulk              # bulk(pattern, types, on_done): the bulk-delete dialog
         self._open: tuple[bytes, str] | None = None
         self._open_ttl = -1
@@ -227,6 +229,10 @@ class BrowserPresenter:
             else:
                 self._key_ops(op, self._open[0], self._open[1], self._editor_done)
 
+    def on_console_clicked(self) -> None:
+        if self._console is not None and not self._closed:
+            self._console()
+
     def on_bulk_delete(self) -> None:
         if self._bulk is not None and self._connected and not self._closed:
             self._bulk(self._pattern, set(self._types), self._bulk_done)
@@ -288,6 +294,8 @@ class BrowserPresenter:
     def on_closed(self) -> None:
         self._closed = True
         self._gen += 1
+        if self._console_close is not None:
+            self._console_close()
         self._value.close()
         if self._log:
             self._log.close()

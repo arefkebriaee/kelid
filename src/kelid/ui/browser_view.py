@@ -180,6 +180,12 @@ class BrowserView(QWidget):
         self.log_view.toggle_button = self.log_btn
         self.log_btn.clicked.connect(lambda: self.log_view.presenter.on_toggle())
         self.log_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.console_btn = QPushButton("Console")
+        self.console_btn.setObjectName("segBtn")
+        self.console_btn.setAccessibleName("Console")
+        self.console_btn.setToolTip("Run commands on this server, like redis-cli")
+        self.console_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.console_btn.clicked.connect(lambda: self.presenter.on_console_clicked())
         self.new_btn = QPushButton("New key")
         self.new_btn.setObjectName("segBtn")
         self.new_btn.setAccessibleName("New key")
@@ -201,6 +207,7 @@ class BrowserView(QWidget):
         foot.addWidget(self.selected_label)
         foot.addWidget(self.key_btn)
         foot.addWidget(self.new_btn)
+        foot.addWidget(self.console_btn)
         foot.addWidget(self.log_btn)
 
         outer = QVBoxLayout(self)

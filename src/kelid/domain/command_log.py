@@ -65,13 +65,8 @@ def _show(b: bytes) -> str:
     return s
 
 
-def redact(args, secrets: frozenset[bytes] = frozenset()) -> tuple[str, tuple[str, ...]]:
-    """(COMMAND, display args) with every secret replaced by ******."""
-    raw = [_to_bytes(a) for a in args]
-    if not raw:
-        return "", ()
-    cmd = raw[0].decode("utf-8", "replace").upper()
-    rest = raw[1:]
+def _secret_flags(cmd: str, rest: list[bytes]) -> list[bool]:
+    """Which arguments after the command name hold a secret (AUTH, HELLO ... AUTH, CONFIG SET requirepass, ACL SETUSER ...)."""
     masked = [False] * len(rest)
     low = [a.lower() for a in rest]
     if cmd == "AUTH":
@@ -94,6 +89,26 @@ def redact(args, secrets: frozenset[bytes] = frozenset()) -> tuple[str, tuple[st
         for i, a in enumerate(rest):
             if a[:1] in (b">", b"#", b"<", b"!"):
                 masked[i] = True
+    return masked
+
+
+def mask_args(args, secrets: frozenset[bytes] = frozenset()) -> list[bytes]:
+    """The whole argument vector with every secret replaced by ****** and nothing else cut (console history, FR-CLI-003)."""
+    raw = [_to_bytes(a) for a in args]
+    if not raw:
+        return []
+    flags = _secret_flags(raw[0].decode("utf-8", "replace").upper(), raw[1:])
+    return [raw[0], *(MASK.encode() if m or any(x and x in a for x in secrets) else a for a, m in zip(raw[1:], flags))]
+
+
+def redact(args, secrets: frozenset[bytes] = frozenset()) -> tuple[str, tuple[str, ...]]:
+    """(COMMAND, display args) with every secret replaced by ******."""
+    raw = [_to_bytes(a) for a in args]
+    if not raw:
+        return "", ()
+    cmd = raw[0].decode("utf-8", "replace").upper()
+    rest = raw[1:]
+    masked = _secret_flags(cmd, rest)
     out = []
     for a, m in zip(rest, masked):
         if m or any(s and s in a for s in secrets):       # the backstop catches a password anywhere

@@ -48,7 +48,7 @@ def test_every_view_has_a_presenter():
 
 def test_only_the_session_sends_commands():
     """Only the session and its helpers may call execute_command / pipeline / eval."""
-    allowed = {"session.py", "session_writes.py", "write_executor.py"}
+    allowed = {"session.py", "session_writes.py", "write_executor.py", "console_session.py"}   # the console is the one other command path (ADR-0025)
     bad = []
     for f in SRC.rglob("*.py"):
         if f.name in allowed:

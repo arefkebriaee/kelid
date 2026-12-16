@@ -22,6 +22,10 @@ from kelid.ui.edit_dialog_view import EditDialogView
 from kelid.ui.field_delete_flow import FieldDeleteFlow
 from kelid.ui.bulk_delete_dialog_presenter import BulkDeletePresenter
 from kelid.ui.bulk_delete_dialog_view import BulkDeleteDialogView
+from kelid.services.console_session import ConsoleSession
+from kelid.services.history_store import HistoryStore
+from kelid.ui.console_presenter import ConsolePresenter
+from kelid.ui.console_view import ConsoleView
 from kelid.ui.key_ops_flow import KeyOpsFlow
 from kelid.ui.prompt_dialog_presenter import PromptDialogPresenter, PromptSpec
 from kelid.ui.prompt_dialog_view import PromptDialogView
@@ -120,8 +124,30 @@ def main() -> int:
                               pattern or "", lambda t: "" if t.strip() else "Enter a pattern (* matches every key).", "Find keys")
             ask_prompt(spec, start)
 
+        consoles: dict = {}
+
+        def open_console() -> None:
+            if "view" in consoles:
+                consoles["view"].show()
+                consoles["view"].raise_()
+                consoles["view"].activateWindow()
+                return
+            cs = ConsoleSession(profile, pw, session.log, audit=audit)
+            hist = HistoryStore(store.path.parent / "history" / f"{profile.id}.jsonl" if hasattr(store, "path") else None)
+            cv = ConsoleView()
+            cp = ConsolePresenter(cv, cs, watch, profile, hist, ask_confirm, on_close=lambda: consoles.pop("view", None))
+            cv.set_presenter(cp)
+            consoles["view"] = cv
+            cp.on_opened()
+            cv.show()
+
+        def close_console() -> None:
+            cv = consoles.pop("view", None)
+            if cv is not None:
+                cv.close()
+
         bp = BrowserPresenter(view, session, watch, profile, events, vp, lp, scheduler,
-                              editor=edit, key_ops=key_op, bulk=bulk)
+                              editor=edit, key_ops=key_op, bulk=bulk, console=open_console, console_close=close_console)
         view.set_presenter(bp)
         window.add_panel(profile.id, view)
         bp.on_opened()
