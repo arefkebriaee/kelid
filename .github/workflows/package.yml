@@ -1,0 +1,31 @@
+name: package
+# Builds the Linux packages (AppImage and .deb). Manual run, or on a version tag.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fakeroot
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install PySide6-Essentials "redis[hiredis]" keyring pyinstaller
+          mkdir -p "$RUNNER_TEMP/tools"
+          curl -fsSL -o "$RUNNER_TEMP/tools/appimagetool" \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/tools/appimagetool"
+      - name: Build
+        run: BUILD_VENV="$RUNNER_TEMP/venv" APPIMAGETOOL="$RUNNER_TEMP/tools/appimagetool" packaging/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kelid-linux
+          path: dist/*

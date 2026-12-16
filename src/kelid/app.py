@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import sys
 
+from pathlib import Path
+
+from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import QApplication
 
 from kelid.domain.profile import ConnectionProfile
@@ -44,6 +47,8 @@ from kelid.ui.value_panel_presenter import ValuePanelPresenter
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Kelid")
+    QGuiApplication.setDesktopFileName("kelid")     # matches kelid.desktop, so the shell shows the right icon
+    app.setWindowIcon(QIcon((Path(__file__).parent / "ui" / "assets" / "kelid.svg").as_posix()))
     app.setStyleSheet(QSS)
     store, secrets, run_async, watch = ProfileStore(), KeyringSecretStore(), QtAsync(), QtWatch()
     scheduler = QtScheduler()

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Kelid
+GenericName=Redis and Valkey client
+Comment=Browse and edit Redis and Valkey servers
+Exec=kelid
+Icon=kelid
+Terminal=false
+Categories=Development;Database;
+Keywords=redis;valkey;database;keys;
+StartupWMClass=kelid
