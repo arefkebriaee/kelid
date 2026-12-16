@@ -14,6 +14,7 @@ class ConfirmDialogView(QDialog):
         self.setMinimumSize(*theme.MIN_CONFIRM_DIALOG)
         self.body = QLabel(wordWrap=True)
         self.commands = QPlainTextEdit(readOnly=True)
+        self.commands.setMinimumHeight(180)            # the whole command should be readable without scrolling
         self.commands.setAccessibleName("Commands that will be sent")
         self.skip = QCheckBox()
         self.skip.setVisible(False)
