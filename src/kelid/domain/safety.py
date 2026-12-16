@@ -12,9 +12,12 @@ DEFAULT_DANGEROUS: tuple[tuple[str, ...], ...] = (
     ("ACL", "SETUSER"), ("ACL", "DELUSER"), ("ACL", "LOAD"), ("ACL", "SAVE"),
 )
 
-# commands that would park or take over the console's connection; refused until slice E2 (FR-CLI-009)
-UNSUPPORTED = frozenset({"SUBSCRIBE", "PSUBSCRIBE", "SSUBSCRIBE", "MONITOR", "SYNC", "PSYNC",
-                         "BLPOP", "BRPOP", "BLMOVE", "BRPOPLPUSH", "BLMPOP", "BRMPOP", "BZPOPMIN", "BZPOPMAX", "BZMPOP"})
+# commands that take the connection over for good (a stream of pushes, a replication link): refused, with the reason
+UNSUPPORTED = frozenset({"SUBSCRIBE", "PSUBSCRIBE", "SSUBSCRIBE", "MONITOR", "SYNC", "PSYNC"})
+
+# commands that may wait on the server for a long time: allowed, and the console can Cancel them (FR-CLI-009)
+BLOCKING = frozenset({"BLPOP", "BRPOP", "BLMOVE", "BRPOPLPUSH", "BLMPOP", "BRMPOP", "BZPOPMIN", "BZPOPMAX", "BZMPOP",
+                      "WAIT", "WAITAOF"})
 
 UNBOUNDED_LIMIT = 10_000       # items above which reading a whole collection from the console is warned about
 
@@ -46,11 +49,19 @@ def unsupported_reason(args: list[bytes]) -> str:
         return ""
     name = _word(args[0])
     if name in UNSUPPORTED:
-        return (f"{name} holds the console's connection until it returns, so it is not available yet. "
-                "Blocking and subscription commands arrive with the next console slice.")
-    if name in ("XREAD", "XREADGROUP") and any(_word(a) == "BLOCK" for a in args[1:]):
-        return "XREAD with BLOCK waits on the console's connection, so it is not available yet."
+        return (f"{name} takes over the connection and never returns a single reply, so the console does not run it. "
+                "Use the Pub/Sub or stream tools (planned) or redis-cli for it.")
     return ""
+
+
+def is_blocking(args: list[bytes]) -> bool:
+    """True when the command may wait on the server: the blocking pops, WAIT, and XREAD / XREADGROUP with BLOCK."""
+    if not args:
+        return False
+    name = _word(args[0])
+    if name in BLOCKING:
+        return True
+    return name in ("XREAD", "XREADGROUP") and any(_word(a) == "BLOCK" for a in args[1:])
 
 
 def unbounded_probe(args: list[bytes]) -> list[bytes] | None:

@@ -6,6 +6,7 @@ Replies come back as raw values. Only this file and the session may send command
 """
 from __future__ import annotations
 
+import socket
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -22,7 +23,7 @@ from kelid.services.reconnect import is_connection_loss
 
 @dataclass(frozen=True)
 class ConsoleResult:
-    kind: str                 # reply | error (the server said no, text verbatim) | lost (outcome unknown) | notsent
+    kind: str                 # reply | error (the server said no, text verbatim) | lost (outcome unknown) | cancelled | notsent
     reply: object = None
     text: str = ""
     ms: float = 0.0
@@ -82,10 +83,26 @@ class ConsoleSession:
         self.db = profile.db
         self.connected = False
         self._sock = None                  # the socket of the last round trip: a different one means a new connection
+        self._waiting = False              # a blocking command is waiting on the server: Cancel may close its socket
+        self._cancelled = False
 
     # ---- public: every call returns a Future -------------------------------------------------------
-    def run(self, args: list[bytes]) -> Future:
-        return self._submit(self._run, list(args))
+    def run(self, args: list[bytes], blocking: bool = False) -> Future:
+        return self._submit(self._run, list(args), blocking)
+
+    def cancel(self) -> bool:
+        """Stop a blocking command that is waiting: the connection is closed, so the server forgets the wait and does not run
+        the command. True when there was something to cancel. Session state (SELECT, MULTI ...) is reset by the next reconnect."""
+        with self._lock:
+            sock = self._sock if self._waiting else None
+            if sock is None:
+                return False
+            self._cancelled = True
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        return True
 
     def size_of(self, probe: list[bytes]) -> Future:
         """Run a size command (SCARD, HLEN ...) before a whole-collection read; the value, or None when it cannot be told."""
@@ -134,12 +151,14 @@ class ConsoleSession:
             except Exception:
                 pass
 
-    def _roundtrip(self, args: list[bytes]):
+    def _roundtrip(self, args: list[bytes], blocking: bool = False):
         """(reply, reconnected). redis-py re-makes a dead idle connection before it sends, so a changed socket is how we know."""
         conn = self._client.connection_pool.get_connection()
         try:
             conn.send_command(*args)
             sock, prev, self._sock = conn._sock, self._sock, conn._sock
+            if blocking:
+                self._wait_begin(sock)
             return conn.read_response(), (prev is not None and sock is not prev)
         except _SERVER_ERRORS:
             raise                          # the server answered: the stream is in step and the session state is kept
@@ -150,15 +169,32 @@ class ConsoleSession:
                 pass
             raise
         finally:
+            if blocking:
+                self._wait_end(conn)
             self._client.connection_pool.release(conn)
 
-    def _run(self, args: list[bytes]) -> ConsoleResult:
+    def _wait_begin(self, sock) -> None:
+        """A blocking command may wait longer than the command timeout; only Cancel (or the command's own timeout) ends it."""
+        with self._lock:
+            self._waiting, self._cancelled = True, False
+        sock.settimeout(None)
+
+    def _wait_end(self, conn) -> None:
+        with self._lock:
+            self._waiting = False
+        try:
+            if conn._sock is not None:
+                conn._sock.settimeout(self.profile.command_timeout)
+        except Exception:
+            pass
+
+    def _run(self, args: list[bytes], blocking: bool = False) -> ConsoleResult:
         why = self._ensure()
         if why:
             return ConsoleResult("notsent", text=why)
         t0 = time.perf_counter()
         try:
-            reply, again = self._roundtrip(args)
+            reply, again = self._roundtrip(args, blocking)
             notice = self._reconnected() if again else ""
             result = ConsoleResult("reply", reply, "", (time.perf_counter() - t0) * 1000, notice)
         except _SERVER_ERRORS as exc:
@@ -166,8 +202,16 @@ class ConsoleSession:
         except BaseException as exc:
             if not is_connection_loss(exc):
                 raise
+            cancelled = self._cancelled
+            self._cancelled = False
             self._drop()
             self._sock = None
+            if cancelled:
+                result = ConsoleResult("cancelled", None, "Cancelled. The connection was closed, so the server dropped the wait and "
+                                       "did not run the command. The next command reconnects; SELECT, MULTI and WATCH state is reset.",
+                                       (time.perf_counter() - t0) * 1000)
+                self._audit(args, result)
+                return result
             result = ConsoleResult("lost", None, f"Connection lost: {exc}. The command may or may not have been applied and "
                                    "will not be sent again. The next command reconnects; SELECT, MULTI and WATCH state is reset.",
                                    (time.perf_counter() - t0) * 1000)

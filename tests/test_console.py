@@ -198,6 +198,10 @@ class CV:
     def show_history(self, items): self.history = items
     def set_history_visible(self, v): self.shown = v
     def close_window(self): pass
+    def set_cancellable(self, on): self.cancellable = on
+    def set_expandable(self, on): self.expandable = on
+    def set_copyable(self, on): self.copyable = on
+    def copy_text(self, t): self.copied = t
 
     def texts(self, kind=None):
         return [t for k, t in self.out if kind is None or k == kind]
@@ -263,10 +267,10 @@ def test_presenter_parse_errors_unsupported_commands_and_masking(proxy, tmp_path
     try:
         sent = []
         real = c.run
-        c.run = lambda a: (sent.append(a), real(a))[1]
+        c.run = lambda a, *x: (sent.append(a), real(a, *x))[1]
         p.on_submit('GET "unclosed')
         assert "(error) Invalid argument(s)" in v.texts("error")[0] and sent == [] and store.items() == []
-        p.on_submit("BLPOP q 0")
+        p.on_submit("MONITOR")
         p.on_submit("subscribe news")
         assert len(v.texts("warn")) == 2 and sent == []
         p.on_submit("AUTH user hunter2")
@@ -376,3 +380,128 @@ def test_formatted_output_equals_redis_cli(proxy, script):
             assert mine == theirs
     finally:
         c.close()
+
+
+# ---- slice E2 ---------------------------------------------------------------------------------------------
+def test_render_full_lifts_the_cut_but_stays_bounded():
+    from kelid.domain.console_render import FULL_BULK
+    big = b"z" * (MAX_BULK + 1000)
+    r = render(big, full=True)
+    assert not r.truncated and "not shown" not in r.text and len(r.text) > MAX_BULK
+    many = render([b"x"] * (MAX_LINES + 50), full=True)
+    assert not many.truncated and many.text.count("\n") == MAX_LINES + 49
+    assert render(b"y" * (FULL_BULK + 5), full=True).truncated                      # a limit remains
+    assert render(big, raw=True, full=True).truncated is False
+
+
+def test_blocking_commands_are_told_apart_and_subscriptions_stay_refused():
+    from kelid.domain.safety import is_blocking, unsupported_reason
+    assert is_blocking([b"blpop", b"q", b"0"]) and is_blocking([b"XREAD", b"BLOCK", b"0", b"STREAMS", b"s", b"$"])
+    assert is_blocking([b"WAIT", b"1", b"0"]) and not is_blocking([b"LPOP", b"q"]) and not is_blocking([b"XREAD", b"STREAMS", b"s", b"0"])
+    assert unsupported_reason([b"BLPOP", b"q", b"0"]) == "" and "takes over" in unsupported_reason([b"monitor"])
+
+
+def test_copy_as_redis_cli_never_carries_a_secret_and_keeps_every_byte():
+    from kelid.domain.redis_cli_line import redis_cli_line
+    prof = ConnectionProfile(name="x", env="dev", host="h.example", port=6380, db=2, username="me", tls=True)
+    assert redis_cli_line(prof, [b"SET", b"k", b"a b"]) == "redis-cli -h h.example -p 6380 --user me --tls -n 2 SET k 'a b'"
+    line = redis_cli_line(prof, [b"AUTH", b"me", b"hunter2"])
+    assert "hunter2" not in line and "******" in line
+    odd = redis_cli_line(prof, [b"SET", b"k", b"a\x00b\n"])
+    assert odd.startswith("printf '%s\\n' ") and "\\x00" in odd and odd.endswith("-n 2")
+
+
+def test_a_blocking_pop_can_be_cancelled_and_nothing_is_lost(proxy, raw, prefix):
+    q = (prefix + b"c:q").decode()
+    c, _ = mk_console(proxy)
+    try:
+        fut = c.run([b"BLPOP", q.encode(), b"0"], True)
+        wait_for(lambda: c._waiting, 3)
+        assert c.cancel() is True
+        r = fut.result(TIMEOUT)
+        assert r.kind == "cancelled" and "did not run the command" in r.text
+        raw.rpush(q, b"item")                                                          # pushed after the cancel: still there
+        assert run(c, "PING").reply in (b"PONG", "PONG") and raw.llen(q) == 1
+        assert c.cancel() is False                                                      # nothing waiting now
+    finally:
+        raw.delete(q)
+        c.close()
+
+
+def test_a_blocking_pop_returns_when_an_element_arrives(proxy, raw, prefix):
+    q = (prefix + b"c:q2").decode()
+    c, _ = mk_console(proxy)
+    try:
+        fut = c.run([b"BLPOP", q.encode(), b"5"], True)
+        wait_for(lambda: c._waiting, 3)
+        raw.rpush(q, b"hello")
+        r = fut.result(TIMEOUT)
+        assert r.kind == "reply" and r.reply[1] == b"hello"
+    finally:
+        raw.delete(q)
+        c.close()
+
+
+def test_presenter_cancel_button_flow(proxy, raw, prefix):
+    q = (prefix + b"c:q3").decode()
+    c, _ = mk_console(proxy)
+    v, results = CV(), []
+    p = ConsolePresenter(v, c, lambda f, cb: results.append((f, cb)), c.profile, HistoryStore(None), Confirms())
+    p.on_opened()
+    try:
+        p.on_submit(f"BLPOP {q} 0")
+        assert v.busy and v.cancellable is True
+        wait_for(lambda: c._waiting, 3)
+        p.on_cancel()
+        f, cb = results[-1]
+        cb(f.result(TIMEOUT))
+        assert v.cancellable is False and not v.busy and any("Cancelled" in t for t in v.texts("warn"))
+        assert "Cancelling…" in v.texts("info")
+    finally:
+        p.on_closed()
+
+
+def test_presenter_runs_several_lines_in_order_and_stops_at_the_first_failure(proxy, raw, prefix):
+    k = (prefix + b"c:m").decode()
+    p, v, conf, c = mk_presenter(proxy)
+    try:
+        p.on_submit(f"SET {k} 1\n\nINCR {k}\nGET {k}")
+        assert v.texts("reply") == ["OK", "(integer) 2", '"2"'] and "Running 3 lines" in v.texts("info")[-1]
+        p.on_submit(f"INCR {k}\nNOSUCHCMD\nGET {k}")
+        assert v.texts("error")[-1].startswith("(error) ERR unknown command")
+        assert "Stopped: 1 more line(s) were not run." in v.texts("warn")
+        assert raw.get(k) == b"3" and v.texts("reply")[-1] == "(integer) 3"            # the third line never ran
+        p.on_submit('GET "bad\nGET x')                                                  # a parse error also stops
+        assert any("Stopped" in t for t in v.texts("warn")[1:])
+    finally:
+        raw.delete(k)
+        p.on_closed()
+
+
+def test_presenter_declining_a_dangerous_line_stops_the_rest(proxy, raw, prefix):
+    k = (prefix + b"c:d").decode()
+    p, v, conf, c = mk_presenter(proxy, "stage", Confirms(ok=False))
+    try:
+        p.on_submit(f"SET {k} 1\nKEYS {k}*\nSET {k} 2")
+        assert raw.get(k) == b"1" and "Not sent." in v.texts("info") and "Stopped: 1 more line(s) were not run." in v.texts("warn")
+    finally:
+        raw.delete(k)
+        p.on_closed()
+
+
+def test_presenter_show_all_and_copy(proxy, raw, prefix):
+    k = (prefix + b"c:big").decode()
+    raw.set(k, b"q" * (MAX_BULK + 500))
+    p, v, conf, c = mk_presenter(proxy)
+    try:
+        p.on_submit(f"GET {k}")
+        assert v.expandable is True and "not shown" in v.texts("reply")[0]
+        p.on_show_all()
+        assert len(v.texts("reply")[-1]) > MAX_BULK + 400 and "not shown" not in v.texts("reply")[-1] and v.expandable is False
+        p.on_submit("PING")
+        assert v.expandable is False
+        p.on_copy_cli()
+        assert v.copied.startswith("redis-cli -h 127.0.0.1 -p ") and v.copied.endswith("-n 15 PING")
+    finally:
+        raw.delete(k)
+        p.on_closed()

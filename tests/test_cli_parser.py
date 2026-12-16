@@ -162,9 +162,9 @@ def test_guard_level_by_environment():
 
 
 def test_unsupported_and_unbounded_helpers():
-    for line in ("BLPOP q 0", "subscribe c", "MONITOR", "xread block 0 streams s $", "BZPOPMIN z 0"):
+    for line in ("subscribe c", "MONITOR", "psync ? -1", "SSUBSCRIBE ch"):
         assert unsupported_reason(split_args(line.encode()))
-    for line in ("XREAD streams s 0", "GET a", "LPUSH q a"):
+    for line in ("XREAD streams s 0", "GET a", "LPUSH q a", "BLPOP q 0", "xread block 0 streams s $", "BZPOPMIN z 0"):   # E2: waits are allowed
         assert unsupported_reason(split_args(line.encode())) == ""
     assert unbounded_probe(split_args(b"SMEMBERS s")) == [b"SCARD", b"s"]
     assert unbounded_probe(split_args(b"hgetall h")) == [b"HLEN", b"h"]

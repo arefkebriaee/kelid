@@ -11,6 +11,8 @@ from kelid.domain.command_log import escape_arg
 
 MAX_BULK = 64 * 1024            # bytes of one bulk string shown
 MAX_LINES = 5000                # lines of one reply shown
+FULL_BULK = 16 * 1024 * 1024    # "show all": the most bytes of one bulk string, still bounded so the window survives
+FULL_LINES = 200_000            # "show all": the most lines
 STATUS = frozenset({b"OK", b"QUEUED", b"PONG"})   # redis-py gives a status reply as bytes, so only these are told apart
 
 
@@ -21,10 +23,10 @@ class Rendered:
     size: int = 0               # bytes of bulk data in the whole reply
 
 
-def _shown(b: bytes) -> tuple[str, int]:
+def _shown(b: bytes, limit: int) -> tuple[str, int]:
     """Escaped text of a bulk string, and how many bytes were left out."""
-    if len(b) > MAX_BULK:
-        return escape_arg(b[:MAX_BULK]), len(b) - MAX_BULK
+    if len(b) > limit:
+        return escape_arg(b[:limit]), len(b) - limit
     return escape_arg(b), 0
 
 
@@ -51,7 +53,7 @@ def _fmt(v, cut: list[int]) -> list[str]:
         b = bytes(v)
         if b in STATUS:
             return [b.decode("ascii")]
-        text, rest = _shown(b)
+        text, rest = _shown(b, cut[2])
         if rest:
             cut[0] += rest
             return [f'"{text}"…(+{rest:,} bytes not shown, {len(b):,} bytes in all)']
@@ -77,7 +79,7 @@ def _fmt(v, cut: list[int]) -> list[str]:
             else:
                 lines = [*key[:-1], key[-1] + " => " + val[0], *val[1:]]
             out += _indent(head, lines)
-            if len(out) > MAX_LINES:
+            if len(out) > cut[3]:
                 cut[1] = 1
                 break
         return out
@@ -94,7 +96,7 @@ def _items(items: list, head, cut: list[int]) -> list[str]:
     w = len(str(len(items)))
     for i, x in enumerate(items):
         out += _indent(head(i, w), _fmt(x, cut))
-        if len(out) > MAX_LINES:
+        if len(out) > cut[3]:
             cut[1] = 1
             break
     return out
@@ -123,11 +125,11 @@ def _raw(v, out: list[str], cut: list[int]) -> None:
         out.append(str(v))
     elif isinstance(v, (bytes, bytearray)):
         b = bytes(v)
-        shown = b[:MAX_BULK]
+        shown = b[:cut[2]]
         text = _raw_text(shown)
-        if len(b) > MAX_BULK:
-            cut[0] += len(b) - MAX_BULK
-            text += f"…(+{len(b) - MAX_BULK:,} bytes not shown, {len(b):,} bytes in all)"
+        if len(b) > cut[2]:
+            cut[0] += len(b) - cut[2]
+            text += f"…(+{len(b) - cut[2]:,} bytes not shown, {len(b):,} bytes in all)"
         out += text.split("\n")
     elif isinstance(v, dict):
         for k, x in v.items():
@@ -136,24 +138,26 @@ def _raw(v, out: list[str], cut: list[int]) -> None:
     elif isinstance(v, (list, tuple, set, frozenset)):
         for x in (sorted(v, key=repr) if isinstance(v, (set, frozenset)) else v):
             _raw(x, out, cut)
-            if len(out) > MAX_LINES:
+            if len(out) > cut[3]:
                 cut[1] = 1
                 return
     else:
         out.append(repr(v))
 
 
-def render(reply, raw: bool = False) -> Rendered:
-    cut = [0, 0]                       # bytes left out of bulk strings, lines left out
+def render(reply, raw: bool = False, full: bool = False) -> Rendered:
+    """full=True lifts the default cut to the larger FULL_* limits (the "show all" action); it is still bounded."""
+    max_bulk, max_lines = (FULL_BULK, FULL_LINES) if full else (MAX_BULK, MAX_LINES)
+    cut = [0, 0, max_bulk, max_lines]  # bytes left out of bulk strings, lines left out, then the two limits
     if raw:
         lines: list[str] = []
         _raw(reply, lines, cut)
     else:
         lines = _fmt(reply, cut)
-    clipped = len(lines) > MAX_LINES
+    clipped = len(lines) > max_lines
     if clipped:
-        lines = lines[:MAX_LINES]
+        lines = lines[:max_lines]
     truncated = bool(cut[0] or cut[1] or clipped)
     if truncated and (cut[1] or clipped):
-        lines.append(f"…(the reply has more than {MAX_LINES:,} lines; the rest is not shown)")
+        lines.append(f"…(the reply has more than {max_lines:,} lines; the rest is not shown)")
     return Rendered("\n".join(lines), truncated, _size(reply))

@@ -3,24 +3,31 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase, QKeySequence, QShortcut, QTextCharFormat, QColor
-from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPlainTextEdit, QPushButton,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPlainTextEdit,
+                               QPushButton, QVBoxLayout, QWidget)
 
 from kelid.ui import theme
 
 COLORS = {"cmd": "#E8EAF0", "reply": "#B4F0C8", "error": "#FF8A80", "info": "#9AA1B2", "warn": "#F5B544"}
 
 
-class _Input(QLineEdit):
-    """Up and Down walk the history instead of moving the cursor."""
+class _Input(QPlainTextEdit):
+    """Enter sends, Shift+Enter adds a line; Up and Down walk the history while the cursor is on the first or last line."""
     def __init__(self, owner):
         super().__init__()
         self._owner = owner
+        self.setTabChangesFocus(True)
 
     def keyPressEvent(self, e) -> None:
-        if e.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down) and self._owner.presenter is not None:
-            self._owner.presenter.on_history_step(e.key() == Qt.Key.Key_Up, self.text())
+        key, mods = e.key(), e.modifiers()
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not (mods & Qt.KeyboardModifier.ShiftModifier):
+            self._owner.submit()
             return
+        if key in (Qt.Key.Key_Up, Qt.Key.Key_Down) and self._owner.presenter is not None:
+            block, last = self.textCursor().blockNumber(), self.document().blockCount() - 1
+            if (key == Qt.Key.Key_Up and block == 0) or (key == Qt.Key.Key_Down and block == last):
+                self._owner.presenter.on_history_step(key == Qt.Key.Key_Up, self.toPlainText())
+                return
         super().keyPressEvent(e)
 
 
@@ -44,6 +51,19 @@ class ConsoleView(QWidget):
         self.input = _Input(self)
         self.input.setFont(mono)
         self.input.setAccessibleName("Command")
+        self.input.setPlaceholderText("Command (Shift+Enter: new line)")
+        self.input.setFixedHeight(self.input.fontMetrics().lineSpacing() * 3 + 14)
+        self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn.setToolTip("Stop the waiting command: the connection is closed, so the server drops the wait")
+        self.cancel_btn.setVisible(False)
+        self.expand_btn = QPushButton("Show all")
+        self.expand_btn.setToolTip("Show the whole reply that was cut")
+        self.expand_btn.setVisible(False)
+        self.copy_btn = QPushButton("Copy as redis-cli")
+        self.copy_btn.setToolTip("Copy the last command as a redis-cli shell line (the password is never included)")
+        self.copy_btn.setEnabled(False)
+        self.run_btn = QPushButton("Run")
+        self.run_btn.setToolTip("Send the input, or only the selected lines")
         self.raw = QCheckBox("Raw output")
         self.raw.setToolTip("Like redis-cli --raw: plain values, one per line")
         self.hist_btn = QPushButton("History")
@@ -62,7 +82,10 @@ class ConsoleView(QWidget):
         self.hist_panel.setVisible(False)
         self.hist_panel.setFixedWidth(260)
 
-        self.input.returnPressed.connect(lambda: self.presenter.on_submit(self.input.text()))
+        self.run_btn.clicked.connect(self.submit)
+        self.cancel_btn.clicked.connect(lambda: self.presenter.on_cancel())
+        self.expand_btn.clicked.connect(lambda: self.presenter.on_show_all())
+        self.copy_btn.clicked.connect(lambda: self.presenter.on_copy_cli())
         self.raw.toggled.connect(lambda on: self.presenter.on_raw_changed(on))
         self.hist_btn.toggled.connect(lambda on: self.presenter.on_history_toggle(on))
         self.hist_search.textChanged.connect(lambda t: self.presenter.on_history_search(t))
@@ -74,12 +97,16 @@ class ConsoleView(QWidget):
         head.addWidget(self.pill)
         head.addWidget(self.title, 1)
         head.addWidget(self.status)
+        head.addWidget(self.cancel_btn)
+        head.addWidget(self.expand_btn)
+        head.addWidget(self.copy_btn)
         head.addWidget(self.raw)
         head.addWidget(self.hist_btn)
         row = QHBoxLayout()
         row.setSpacing(theme.GAP_S)
-        row.addWidget(self.prompt)
+        row.addWidget(self.prompt, 0, Qt.AlignmentFlag.AlignTop)
         row.addWidget(self.input, 1)
+        row.addWidget(self.run_btn, 0, Qt.AlignmentFlag.AlignTop)
         left = QVBoxLayout()
         left.setSpacing(theme.GAP_M)
         left.addLayout(head)
@@ -93,6 +120,13 @@ class ConsoleView(QWidget):
 
     def set_presenter(self, presenter) -> None:
         self.presenter = presenter
+
+    def submit(self) -> None:
+        """The selected lines if there is a selection, else everything typed."""
+        if self.presenter is None:
+            return
+        sel = self.input.textCursor().selectedText().replace("\u2029", "\n")
+        self.presenter.on_submit(sel if sel.strip() else self.input.toPlainText())
 
     def closeEvent(self, e) -> None:
         if self.presenter is not None:
@@ -123,16 +157,30 @@ class ConsoleView(QWidget):
         self.out.clear()
 
     def set_input(self, text: str) -> None:
-        self.input.setText(text)
+        self.input.setPlainText(text)
+        self.input.moveCursor(self.input.textCursor().MoveOperation.End)
 
     def set_busy(self, busy: bool) -> None:
         self.input.setEnabled(not busy)
+        self.run_btn.setEnabled(not busy)
         self.status.setText("Running…" if busy else self.status.text())
         if not busy:
             self.input.setFocus()
 
     def set_status(self, text: str) -> None:
         self.status.setText(text)
+
+    def set_cancellable(self, on: bool) -> None:
+        self.cancel_btn.setVisible(on)
+
+    def set_expandable(self, on: bool) -> None:
+        self.expand_btn.setVisible(on)
+
+    def set_copyable(self, on: bool) -> None:
+        self.copy_btn.setEnabled(on)
+
+    def copy_text(self, text: str) -> None:
+        QApplication.clipboard().setText(text)
 
     def show_history(self, items: list[str]) -> None:
         self.hist_list.clear()
