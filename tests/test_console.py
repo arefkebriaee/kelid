@@ -2,6 +2,7 @@
 presenter flow (parse, guard, large-read warning, history). Port 6391 via the chaos proxy only; db 15; unique prefix."""
 import json
 import os
+import time
 
 import pytest
 
@@ -419,7 +420,8 @@ def test_a_blocking_pop_can_be_cancelled_and_nothing_is_lost(proxy, raw, prefix)
         wait_for(lambda: c._waiting, 3)
         assert c.cancel() is True
         r = fut.result(TIMEOUT)
-        assert r.kind == "cancelled" and "did not run the command" in r.text
+        assert r.kind == "cancelled" and "drops the wait" in r.text
+        time.sleep(0.3)                                                                # the server sees the close
         raw.rpush(q, b"item")                                                          # pushed after the cancel: still there
         assert run(c, "PING").reply in (b"PONG", "PONG") and raw.llen(q) == 1
         assert c.cancel() is False                                                      # nothing waiting now
@@ -502,6 +504,51 @@ def test_presenter_show_all_and_copy(proxy, raw, prefix):
         assert v.expandable is False
         p.on_copy_cli()
         assert v.copied.startswith("redis-cli -h 127.0.0.1 -p ") and v.copied.endswith("-n 15 PING")
+    finally:
+        raw.delete(k)
+        p.on_closed()
+
+
+# ---- editable danger list (SAFE-010) ------------------------------------------------------------------
+def test_danger_list_parsing_and_effective_list():
+    from kelid.domain.safety import DEFAULT_DANGEROUS, dangerous_text, effective_dangerous, parse_dangerous
+    assert parse_dangerous("config  set\n# note\n\nflushall  # wipes\nCONFIG SET") == (["CONFIG SET", "FLUSHALL"], [])
+    entries, errors = parse_dangerous("a b c\nok\nnaïve")
+    assert entries == ["OK"] and len(errors) == 2 and errors[0].startswith("Line 1:") and errors[1].startswith("Line 3:")
+    assert effective_dangerous(None) == DEFAULT_DANGEROUS and effective_dangerous([]) == ()
+    assert effective_dangerous(["CONFIG SET", "del"]) == (("CONFIG", "SET"), ("DEL",))
+    assert parse_dangerous(dangerous_text(None))[0] == [" ".join(e) for e in DEFAULT_DANGEROUS]
+
+
+def test_server_form_stores_the_default_as_none_and_a_changed_list_as_is():
+    from kelid.domain.safety import dangerous_text
+    from kelid.ui.server_dialog_presenter import ServerForm, form_from_profile, validate
+    base = dict(name="n", dangerous=dangerous_text(None))
+    p, err = validate(ServerForm(**base))
+    assert not err and p.dangerous_commands is None                                 # untouched default: follows future defaults
+    p, err = validate(ServerForm(name="n", dangerous="DEL\nconfig set"))
+    assert p.dangerous_commands == ["DEL", "CONFIG SET"] and form_from_profile(p).dangerous == "DEL\nCONFIG SET"
+    p, err = validate(ServerForm(name="n", dangerous=""))
+    assert p.dangerous_commands == []                                               # an empty list guards nothing, on purpose
+    p, err = validate(ServerForm(name="n", dangerous="a b c"))
+    assert p is None and "dangerous" in err
+    from kelid.domain.profile import ConnectionProfile
+    assert ConnectionProfile.from_dict(ConnectionProfile(name="x", dangerous_commands=["DEL"]).to_dict()).dangerous_commands == ["DEL"]
+    assert ConnectionProfile.from_dict({"name": "old"}).dangerous_commands is None  # a profile saved before this field
+
+
+def test_console_uses_the_profiles_own_danger_list(proxy, raw, prefix):
+    k = (prefix + b"c:dl").decode()
+    p, v, conf, c = mk_presenter(proxy, "stage")
+    c.profile.dangerous_commands = ["SET"]
+    try:
+        p.on_submit(f"SET {k} 1")
+        assert len(conf.specs) == 1 and "SET" in conf.specs[0].body                 # now guarded
+        p.on_submit(f"KEYS {k}*")
+        assert len(conf.specs) == 1                                                 # no longer on the list
+        c.profile.dangerous_commands = []
+        p.on_submit(f"SET {k} 2")
+        assert len(conf.specs) == 1
     finally:
         raw.delete(k)
         p.on_closed()

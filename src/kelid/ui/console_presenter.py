@@ -11,7 +11,7 @@ from kelid.domain.command_log import mask_args
 from kelid.domain.console_render import render
 from kelid.domain.profile import ConnectionProfile
 from kelid.domain.redis_cli_line import redis_cli_line
-from kelid.domain.safety import (DEFAULT_DANGEROUS, UNBOUNDED_LIMIT, dangerous_match, guard_level, is_blocking, unbounded_probe,
+from kelid.domain.safety import (UNBOUNDED_LIMIT, dangerous_match, effective_dangerous, guard_level, is_blocking, unbounded_probe,
                                  unsupported_reason)
 from kelid.services.console_session import ConsoleResult
 from kelid.ui.confirm_dialog_presenter import ConfirmHost, ConfirmSpec
@@ -47,7 +47,7 @@ Watch = Callable[[object, Callable[[object], None]], None]
 
 class ConsolePresenter:
     def __init__(self, view: ConsoleView, console, watch: Watch, profile: ConnectionProfile, history, confirm: ConfirmHost,
-                 dangerous=DEFAULT_DANGEROUS, limit: int = UNBOUNDED_LIMIT,
+                 dangerous=None, limit: int = UNBOUNDED_LIMIT,
                  on_close: Callable[[], None] | None = None):
         self._view, self._console, self._watch, self._profile = view, console, watch, profile
         self._history, self._confirm, self._dangerous, self._limit = history, confirm, dangerous, limit
@@ -122,7 +122,7 @@ class ConsolePresenter:
         if why:
             self._view.append(why, "warn")
             return self._finish(False)
-        matched = dangerous_match(args, self._dangerous)
+        matched = dangerous_match(args, self._dangerous or effective_dangerous(self._profile.dangerous_commands))
         level = guard_level(self._profile.env, matched)
         if level:
             p = self._profile

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGroupBox,
-                               QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget)
+                               QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 from kelid.ui import theme
 from kelid.ui.layout import style_combo
@@ -40,6 +40,13 @@ class ServerDialogView(QDialog):
         self.resp = style_combo(QComboBox())
         self.resp.addItems(RESP_MODES)
 
+        self.dangerous = QPlainTextEdit()
+        self.dangerous.setFixedHeight(120)
+        self.dangerous.setAccessibleName("Dangerous console commands")
+        self.dangerous.setToolTip("One command per line, such as CONFIG SET. On a prod server the console asks for the typed "
+                                  "server name before it sends one; on stage it asks for a confirmation. # starts a comment.")
+        self.dangerous_reset = QPushButton("Restore the default list")
+
         self.tls = QCheckBox("Use TLS")
         self.tls_ca = QLineEdit(placeholderText="CA file (empty = system trust store)")
         self.tls_cert = QLineEdit(placeholderText="Client certificate (mutual TLS, optional)")
@@ -51,7 +58,7 @@ class ServerDialogView(QDialog):
         self._fields = {
             "name": self.name, "host": self.host, "port": self.port, "db": self.db,
             "connect_timeout": self.connect_timeout, "command_timeout": self.command_timeout,
-            "color": self.color, "tls_cert_file": self.tls_cert,
+            "color": self.color, "tls_cert_file": self.tls_cert, "dangerous": self.dangerous,
         }
         self._tls_widgets: list[QWidget] = [self.tls_ca, self.tls_cert, self.tls_key, self.tls_sni, self.tls_skip]
 
@@ -85,6 +92,14 @@ class ServerDialogView(QDialog):
         tls_form.addRow(self.tls_skip)
         tls_form.addRow(self.skip_warning)
 
+        safe_box = QGroupBox("Console: dangerous commands")
+        safe_form = QVBoxLayout(safe_box)
+        safe_form.addWidget(QLabel("The console asks before it sends one of these (one per line; prod asks for the server name, "
+                                   "stage for a confirmation, dev and local do not ask).", wordWrap=True))
+        safe_form.addWidget(self.dangerous)
+        safe_form.addWidget(self.dangerous_reset, 0, Qt.AlignmentFlag.AlignLeft)
+        self.dangerous_reset.clicked.connect(lambda: self.presenter.on_dangerous_reset())
+
         adv = QGroupBox("Advanced")
         adv_form = QFormLayout(adv)
         self._spaced(adv_form)
@@ -112,6 +127,7 @@ class ServerDialogView(QDialog):
         form.setSpacing(theme.GAP_L)
         form.addLayout(main)
         form.addWidget(tls_box)
+        form.addWidget(safe_box)
         form.addWidget(adv)
         form.addWidget(self.status)
         form.addStretch(1)
@@ -185,6 +201,7 @@ class ServerDialogView(QDialog):
         self.tls_sni.setText(f.tls_server_name)
         self.tls_skip.setChecked(f.tls_skip_verify)
         self.resp.setCurrentText(f.resp)
+        self.dangerous.setPlainText(f.dangerous)
 
     def get_form(self) -> ServerForm:
         return ServerForm(
@@ -195,6 +212,7 @@ class ServerDialogView(QDialog):
             tls=self.tls.isChecked(), tls_ca_file=self.tls_ca.text(), tls_cert_file=self.tls_cert.text(),
             tls_key_file=self.tls_key.text(), tls_server_name=self.tls_sni.text(),
             tls_skip_verify=self.tls_skip.isChecked(), resp=self.resp.currentText(),
+            dangerous=self.dangerous.toPlainText(),
         )
 
     def set_password_placeholder(self, text: str) -> None:

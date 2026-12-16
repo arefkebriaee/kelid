@@ -26,6 +26,7 @@ class ConnectionProfile:
     username: str = ""
     env: str = "local"
     preview_writes: bool = True      # show the command preview before each write (ADR-0024)
+    dangerous_commands: list[str] | None = None   # console guard list, one entry per item ("CONFIG SET"); None = the default list (SAFE-010)
     connect_timeout: float = 10.0
     command_timeout: float = 30.0
     color: str = ""  # empty = use the env color

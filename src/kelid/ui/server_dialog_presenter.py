@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from typing import Callable, Protocol
 
 from kelid.domain.profile import ENV_TAGS, RESP_MODES, ConnectionProfile
+from kelid.domain.safety import DEFAULT_DANGEROUS, dangerous_text, effective_dangerous, parse_dangerous
 from kelid.domain.url import UrlError, parse_redis_url
 from kelid.services.connection_tester import TestResult, test_connection
 from kelid.services.profile_store import ProfileStore
@@ -35,6 +36,7 @@ class ServerForm:
     tls_server_name: str = ""
     tls_skip_verify: bool = False
     resp: str = "auto"
+    dangerous: str = ""            # the console guard list, one command per line; "" is filled with the default on open
 
 
 class ServerDialogView(Protocol):
@@ -83,9 +85,15 @@ def validate(form: ServerForm) -> tuple[ConnectionProfile | None, dict[str, str]
         errors["color"] = "Use #RRGGBB"
     if bool(form.tls_cert_file.strip()) != bool(form.tls_key_file.strip()):
         errors["tls_cert_file"] = "Client certificate and key must be set together"
+    entries, bad = parse_dangerous(form.dangerous)
+    if bad:
+        errors["dangerous"] = bad[0]
     if errors:
         return None, errors
+    # the default list is stored as "no list", so a later default (new commands) reaches profiles that never changed it
+    same = effective_dangerous(entries) == DEFAULT_DANGEROUS
     return ConnectionProfile(
+        dangerous_commands=None if same else entries,
         name=form.name.strip(), host=form.host.strip(), port=port, db=db,
         username=form.username.strip(), env=form.env, preview_writes=form.preview_writes,
         connect_timeout=ct, command_timeout=mt, color=color.upper(),
@@ -102,7 +110,7 @@ def form_from_profile(p: ConnectionProfile) -> ServerForm:
         connect_timeout=f"{p.connect_timeout:g}", command_timeout=f"{p.command_timeout:g}",
         tls=p.tls, tls_ca_file=p.tls_ca_file, tls_cert_file=p.tls_cert_file,
         tls_key_file=p.tls_key_file, tls_server_name=p.tls_server_name,
-        tls_skip_verify=p.tls_skip_verify, resp=p.resp,
+        tls_skip_verify=p.tls_skip_verify, resp=p.resp, dangerous=dangerous_text(p.dangerous_commands),
     )
 
 
@@ -125,7 +133,7 @@ class ServerDialogPresenter:
         v = self._view
         if self._editing is None:
             v.set_title("Add server")
-            form = ServerForm()
+            form = ServerForm(dangerous=dangerous_text(None))
         else:
             v.set_title(f"Edit server: {self._editing.name}")
             form = form_from_profile(self._editing)
@@ -164,7 +172,7 @@ class ServerDialogPresenter:
         profile, errors = validate(form)
         self._view.show_field_errors(errors)
         if profile is None:
-            self._view.show_status("Fix the highlighted fields first", "error")
+            self._view.show_status(errors.get("dangerous") or "Fix the highlighted fields first", "error")
             return
         password = form.password or self._stored_password()
         self._set_busy(True)
@@ -178,7 +186,7 @@ class ServerDialogPresenter:
         profile, errors = validate(form)
         self._view.show_field_errors(errors)
         if profile is None:
-            self._view.show_status("Fix the highlighted fields first", "error")
+            self._view.show_status(errors.get("dangerous") or "Fix the highlighted fields first", "error")
             return
         if self._editing is not None:
             profile.id = self._editing.id
@@ -197,6 +205,10 @@ class ServerDialogPresenter:
         if self._on_saved:
             self._on_saved(profile)
         self._view.close_dialog(True)
+
+    def on_dangerous_reset(self) -> None:
+        self._view.set_form(replace(self._view.get_form(), dangerous=dangerous_text(None)))
+        self._sync_tls(self._view.get_form())
 
     def on_cancel_clicked(self) -> None:
         self._view.close_dialog(False)

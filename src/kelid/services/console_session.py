@@ -207,8 +207,8 @@ class ConsoleSession:
             self._drop()
             self._sock = None
             if cancelled:
-                result = ConsoleResult("cancelled", None, "Cancelled. The connection was closed, so the server dropped the wait and "
-                                       "did not run the command. The next command reconnects; SELECT, MULTI and WATCH state is reset.",
+                result = ConsoleResult("cancelled", None, "Cancelled. The connection was closed, so the server drops the wait as soon as it sees that. "
+                                       "An element that arrived in that instant may still have been taken. The next command reconnects; SELECT, MULTI and WATCH state is reset.",
                                        (time.perf_counter() - t0) * 1000)
                 self._audit(args, result)
                 return result

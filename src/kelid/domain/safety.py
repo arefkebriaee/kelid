@@ -12,6 +12,38 @@ DEFAULT_DANGEROUS: tuple[tuple[str, ...], ...] = (
     ("ACL", "SETUSER"), ("ACL", "DELUSER"), ("ACL", "LOAD"), ("ACL", "SAVE"),
 )
 
+
+def parse_dangerous(text: str) -> tuple[list[str], list[str]]:
+    """The editor's text (one command per line; # starts a comment) -> (entries as "CONFIG SET", error messages).
+    An entry is one or two words, because the console looks at the command name and the first argument only."""
+    entries: list[str] = []
+    errors: list[str] = []
+    for n, raw in enumerate(text.splitlines(), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        words = line.upper().split()
+        if len(words) > 2:
+            errors.append(f"Line {n}: at most two words (a command and its subcommand), not \"{line}\"")
+        elif not all(w.isascii() and w.isprintable() for w in words):
+            errors.append(f"Line {n}: use plain letters and digits")
+        elif " ".join(words) not in entries:
+            entries.append(" ".join(words))
+    return entries, errors
+
+
+def effective_dangerous(custom: list[str] | None) -> tuple[tuple[str, ...], ...]:
+    """The list in force: the profile's own, or the default when it has none."""
+    if custom is None:
+        return DEFAULT_DANGEROUS
+    return tuple(tuple(e.upper().split()) for e in custom if e.strip())
+
+
+def dangerous_text(custom: list[str] | None) -> str:
+    """What the editor shows: the profile's list, or the default one."""
+    return "\n".join(" ".join(e) for e in effective_dangerous(custom))
+
+
 # commands that take the connection over for good (a stream of pushes, a replication link): refused, with the reason
 UNSUPPORTED = frozenset({"SUBSCRIBE", "PSUBSCRIBE", "SSUBSCRIBE", "MONITOR", "SYNC", "PSYNC"})
 
