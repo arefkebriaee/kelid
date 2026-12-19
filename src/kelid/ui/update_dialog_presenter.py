@@ -10,9 +10,10 @@ from kelid.services.update_service import UpdateService
 DISCLOSURE = (
     "When this is on, Kelid asks github.com for a small signed file at most once a day, and when you press Check now. "
     "Nothing identifying is sent: no install ID, no system details, no version number and no server information. "
-    "GitHub can see your IP address, as with any web request. Kelid never downloads or installs anything by itself: "
-    "if a newer version exists it shows a notice with a link to the release notes. Updates are checked against a key "
-    "built into the app. The default is off, and nothing is contacted until you turn it on or press Check now.")
+    "GitHub can see your IP address, as with any web request. Kelid never downloads or installs anything until you click: "
+    "if a newer version exists it shows a notice, and on an AppImage you can choose Update now, which downloads the package "
+    "from GitHub, checks it and keeps the previous version. Everything is checked against a key built into the app. "
+    "The default is off, and nothing is contacted until you turn it on or press Check now.")
 BETA_WARNING = "Beta versions are pre-releases and may have bugs. Use them only if you accept that. Switch to the beta channel?"
 
 

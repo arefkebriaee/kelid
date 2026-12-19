@@ -18,7 +18,7 @@ Kelid is an independent project. It is not affiliated with Redis Ltd. or the Val
 - Run any command in a console that has its own connection and is separate from the browser. It formats replies like `redis-cli`, keeps a masked history per server and asks before dangerous commands.
 - Reconnects automatically with backoff when the server goes away.
 - Shows a command log of every command Kelid sends, and keeps a local audit log of writes.
-- Can tell you when a newer version exists, if you turn that on (see [Update](#update)).
+- Can tell you when a newer version exists, if you turn that on, and update an AppImage install in place (see [Update](#update)).
 - Press F1 in the app for the user guide.
 
 ## Safety
@@ -65,14 +65,21 @@ Kelid can tell you when a newer version exists. This is **off by default**: unti
 
 - Open **Help › Check for updates…**. Tick **Check for updates automatically** to check at most once a day, or press **Check now** for a single check. Choose the **stable** or **beta** channel there.
 - A check downloads one small signed file from github.com. It sends no install ID, no system details, no version number and no server information (GitHub can see your IP address, as with any web request). Kelid verifies the file against a key built into the app and ignores it if the signature, channel, expiry or order is wrong.
-- If a newer version exists, a banner shows its number with **Release notes**, **Skip this version** and **Dismiss**. **Kelid never downloads or installs an update by itself.**
+- If a newer version exists, a banner shows its number with **Release notes**, **Skip this version** and **Dismiss**. **Kelid never downloads or installs anything until you click.**
 
-To update, follow **Release notes** to the release page, download the package you installed with and install it the same way as above:
+**AppImage: update in place.** If you run Kelid from an AppImage in a folder you can write to, the banner also has **Update now**. Kelid then:
+
+1. downloads the new AppImage from GitHub with a progress bar and a Cancel button, and checks its size and SHA-256 against the signed update information (a mismatch deletes the download);
+2. starts the new file once to confirm it runs and reports the expected version;
+3. replaces the old file in the same place and under the same name, so shortcuts keep working, and keeps the old version next to it as `<name>.prev`;
+4. asks before restarting. **Restart now** closes the app, including open server connections.
+
+If the new version fails to stay running for three starts in a row, Kelid puts the `.prev` file back and tells you. If a new version cannot start at all, run the `.prev` file, or rename it over the broken one. If the update cannot be applied (read-only folder, not enough disk space, a failed check), nothing is changed and the banner says why.
+
+**Everything else (`.deb`, source, read-only location): update by hand.** Follow **Release notes** to the release page, download the package you installed with and install it the same way as above:
 
 - **AppImage:** replace the old file with the new one and run `chmod +x` on it.
-- **.deb:** run `sudo apt install ./kelid_<new-version>_amd64.deb`. This upgrades in place.
-
-In-app installation and rollback are planned for a later release (they are not part of this version).
+- **.deb:** run `sudo apt install ./kelid_<new-version>_amd64.deb`. This upgrades in place. Kelid never installs a `.deb` itself, because that needs root. A signed apt repository is planned.
 
 ## Run from source
 
