@@ -143,7 +143,7 @@ def _views(app):
     out["updates"] = ud
     ub = UpdateBannerView()
     ub.set_presenter(P())
-    ub.show_banner("Kelid 0.9.0 is available (you have 0.0.1).", True)
+    ub.show_banner("Kelid 0.9.0 is available (you have 0.0.1).", True, True)
     ub.resize(T.MIN_WINDOW[0], 44)
     out["update_banner"] = ub
     for v in out.values():

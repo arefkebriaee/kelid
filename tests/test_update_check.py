@@ -213,6 +213,7 @@ def test_signing_tool_output_passes_the_app_checks(tmp_path):
     s = A()
     s.key, s.channel, s.version, s.sequence, s.notes_url, s.notes, s.min_supported, s.days, s.out = (
         str(keyfile), "stable", "0.9.0", 1, "https://github.com/arefkebriaee/kelid/releases/tag/v0.9.0", "n", "", 30, str(out))
+    s.appimage, s.tag = [], ""
     tool.sign(s)
     pub = serialization.load_pem_private_key(keyfile.read_bytes(), password=None).public_key()
     pub_b64 = base64.b64encode(pub.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode()

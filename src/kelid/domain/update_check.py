@@ -18,8 +18,13 @@ CHANNELS = ("stable", "beta")
 MAX_ENVELOPE_BYTES = 64 * 1024
 MAX_NOTES_CHARS = 2000
 NOTES_HOSTS = ("github.com",)               # where the release-notes link may point
+ASSET_HOSTS = ("github.com",)               # where a package URL may point (the download then redirects to GitHub's CDN)
+MAX_ASSET_BYTES = 400 * 1024 * 1024
+MAX_ASSETS = 8
 CHECK_INTERVAL_S = 24 * 3600
 
+_ASSET_NAME = re.compile(r"^Kelid-[0-9][0-9A-Za-z.]*-(x86_64|aarch64)\.AppImage$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:(a|b|rc)(\d+))?$")
 _PHASE = {"a": 0, "b": 1, "rc": 2}
 
@@ -61,12 +66,22 @@ class UpdateSettings:
 
 
 @dataclass(frozen=True)
+class UpdateAsset:
+    """A package named in the signed manifest. Size and sha256 are what the download is checked against."""
+    name: str
+    url: str
+    size: int
+    sha256: str
+
+
+@dataclass(frozen=True)
 class UpdateInfo:
     version: str
     notes: str
     notes_url: str
     sequence: int
     urgent: bool = False                     # the installed version is below min_supported
+    assets: tuple[UpdateAsset, ...] = ()     # AppImage packages for in-app install (stage 2); empty = notify only
 
 
 @dataclass(frozen=True)
@@ -117,6 +132,30 @@ def _notes_url_ok(url: str) -> bool:
     return p.scheme == "https" and (p.hostname or "") in NOTES_HOSTS and not p.username and p.port in (None, 443)
 
 
+def _asset_url_ok(url: object, name: str) -> bool:
+    if not isinstance(url, str):
+        return False
+    p = urlsplit(url)
+    return (p.scheme == "https" and (p.hostname or "") in ASSET_HOSTS and not p.username and p.port in (None, 443)
+            and not p.query and not p.fragment and p.path.endswith("/" + name))
+
+
+def _parse_assets(raw: object) -> tuple[UpdateAsset, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list) or len(raw) > MAX_ASSETS:
+        raise ManifestError("malformed", "The update information is malformed (packages).")
+    out = []
+    for a in raw:
+        ok = (isinstance(a, dict) and isinstance(a.get("name"), str) and _ASSET_NAME.match(a["name"])
+              and _asset_url_ok(a.get("url"), a["name"]) and isinstance(a.get("size"), int) and not isinstance(a["size"], bool)
+              and 0 < a["size"] <= MAX_ASSET_BYTES and isinstance(a.get("sha256"), str) and _SHA256.match(a["sha256"]))
+        if not ok:
+            raise ManifestError("bad_asset", "The update information lists a package that is not allowed.")
+        out.append(UpdateAsset(a["name"], a["url"], a["size"], a["sha256"]))
+    return tuple(out)
+
+
 def evaluate(envelope: bytes, *, verify: Verifier, channel: str, current: str, settings: UpdateSettings,
              now: datetime) -> tuple[UpdateInfo | None, int]:
     """Run every check, in order. Returns (info or None when up to date, sequence to remember). Raises ManifestError."""
@@ -154,7 +193,8 @@ def evaluate(envelope: bytes, *, verify: Verifier, channel: str, current: str, s
     url = m.get("notes_url")
     if not isinstance(url, str) or not _notes_url_ok(url):
         raise ManifestError("bad_url", "The update information points to an address that is not allowed.")
+    assets = _parse_assets(m.get("assets"))
     if not latest > installed:
         return None, seq
     return UpdateInfo(str(latest), _clean_notes(m.get("notes")), url, seq,
-                      urgent=floor is not None and installed < floor), seq
+                      urgent=floor is not None and installed < floor, assets=assets), seq

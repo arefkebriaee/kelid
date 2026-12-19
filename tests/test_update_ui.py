@@ -24,8 +24,8 @@ def test_banner_is_hidden_until_shown_and_forwards_clicks(app):
     b, p = UpdateBannerView(), P()
     b.set_presenter(p)
     assert b.isHidden()
-    b.show_banner("Kelid 0.9.0 is available", urgent=True)
-    assert not b.isHidden() and "no longer supported" in b.label.text()
+    b.show_banner("Kelid 0.9.0 is available", urgent=True, can_install=False)
+    assert not b.isHidden() and "no longer supported" in b.label.text() and b.install.isHidden()
     b.notes.click(); b.skip.click(); b.close_btn.click()
     assert [c[0] for c in p.calls] == ["on_release_notes", "on_skip", "on_dismiss"]
     b.hide_banner()

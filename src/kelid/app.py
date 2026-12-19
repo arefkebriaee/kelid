@@ -1,11 +1,12 @@
 """Composition root."""
 from __future__ import annotations
 
+import os
 import sys
 
 from pathlib import Path
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QProcess, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QIcon
 from PySide6.QtWidgets import QApplication
 
@@ -15,7 +16,10 @@ from kelid.services.audit_log import FileAuditSink
 from kelid.services.profile_store import ProfileStore
 from kelid.services.secret_store import KeyringSecretStore
 from kelid.services.session import Session
+from kelid.services.update_download import HttpsDownloader
 from kelid.services.update_fetcher import HttpsFetcher
+from kelid.services.update_health import UpdateHealth
+from kelid.services.update_install import UpdateInstaller, detect_appimage
 from kelid.services.update_service import UpdateService
 from kelid.services.update_store import UpdateStore
 from kelid.services.update_verify import PINNED_KEYS, PinnedKeyVerifier
@@ -178,8 +182,18 @@ def main() -> int:
     verifier = PinnedKeyVerifier(PINNED_KEYS)
     updates = UpdateService(HttpsFetcher(), verifier, UpdateStore(store.path.parent / "update.json"), kelid.__version__,
                             configured=verifier.configured)
+    health = UpdateHealth(store.path.parent / "update_pending.json")
+    health_state = health.on_start(kelid.__version__)           # a freshly installed version is on probation until it stays up
+    restored = health.rollback() if health_state == "rollback" else None
+    installer = UpdateInstaller(detect_appimage(os.environ), HttpsDownloader(), health=health)
+
+    def restart(path) -> None:
+        QProcess.startDetached(str(path), [])
+        app.quit()
+
     banner = UpdateBannerView()
-    bp_update = UpdateBannerPresenter(banner, updates, run_async, lambda url: QDesktopServices.openUrl(QUrl(url)))
+    bp_update = UpdateBannerPresenter(banner, updates, run_async, lambda url: QDesktopServices.openUrl(QUrl(url)),
+                                      installer=installer, post_ui=lambda fn: scheduler.post_delayed(0, fn), restart=restart)
     banner.set_presenter(bp_update)
     window.add_banner(banner)
     bp_update.on_opened()
@@ -195,6 +209,10 @@ def main() -> int:
     window.set_presenter(presenter)
     presenter.on_opened()
     window.show()
+    app.aboutToQuit.connect(health.mark_healthy)                # a clean quit is not a crash
+    QTimer.singleShot(15000, health.mark_healthy)               # the window stayed up: the new version is healthy
+    if restored is not None:
+        bp_update.show_notice(f"The updated version kept failing to start, so Kelid {restored[1]} was restored. It is used from the next start.")
     bp_update.on_startup()                      # a request only if the user opted in and a day has passed
     return app.exec()
 

@@ -28,7 +28,7 @@ def sync(fn, done): done(fn())
 
 class BannerView:
     def __init__(self): self.shown, self.hidden = [], 0
-    def show_banner(self, text, urgent): self.shown.append((text, urgent))
+    def show_banner(self, text, urgent, can_install): self.shown.append((text, urgent))
     def hide_banner(self): self.hidden += 1
 
 
