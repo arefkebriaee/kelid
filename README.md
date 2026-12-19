@@ -8,17 +8,29 @@ Kelid is an independent project. It is not affiliated with Redis Ltd. or the Val
 
 ## What it does today
 
-- Save many server profiles and open several at once. Passwords go to the operating system keyring, not to a file.
+- Save many server profiles and open several at once, each with its own connection. Tag a server prod, stage, dev or local; the tag sets its colour and how careful Kelid is. Passwords go to the operating system keyring, not to a file.
 - Browse keys with `SCAN` (never `KEYS`) as a tree or a flat list, with filter, type filters, sorting and all databases.
 - View string, hash, list, set and sorted-set values as Raw, Text, Hex or JSON. Large values load in chunks and collections load in pages of 500 rows.
 - The JSON view keeps number formatting (`12345678901234567890` and `1.10` are shown as stored), key order and duplicate keys, and reports errors with a line and column.
 - Persian and other right-to-left text is displayed in the correct visual order. The interface itself is English only.
+- Create and edit keys of the five core types. Edit a string, or add, change and remove hash fields and list, set and sorted-set members. Rename, duplicate, set or clear the expiry, and delete a key.
+- Delete many keys at once by a glob pattern: Kelid lists the matches first and deletes only after you confirm.
+- Run any command in a console that has its own connection and is separate from the browser. It formats replies like `redis-cli`, keeps a masked history per server and asks before dangerous commands.
 - Reconnects automatically with backoff when the server goes away.
-- Shows a command log of every command Kelid sends. Press F1 in the app for the user guide.
+- Shows a command log of every command Kelid sends, and keeps a local audit log of writes.
+- Can tell you when a newer version exists, if you turn that on (see [Update](#update)).
+- Press F1 in the app for the user guide.
 
 ## Safety
 
-Every command passes through one gate that allows a fixed list of read commands and a fixed set of typed write commands, and refuses everything else. Edits are compare-and-set, a write is never sent twice, and each write can show its exact command first (a per-server setting).
+- **One gate for the browser and the editors.** Everything they send passes a gate that allows a fixed list of read commands and a fixed set of typed write commands, and refuses everything else.
+- **Edits are checked and never repeated.** A change is compare-and-set: if the key changed on the server since you opened it, Kelid shows the conflict instead of overwriting. A write is never sent twice; if the connection drops after a command went out, Kelid says the outcome is unknown rather than retrying.
+- **You see the command first.** Each write shows its exact command before it is sent. That preview is a per-server setting you can turn off, but decisions such as overwriting an existing key, a conflict, or a rename onto an existing name are always shown.
+- **Prod servers need more.** Destructive actions on a server tagged prod (deleting, renaming, overwriting, bulk delete) require typing the server's name.
+- **The console is the one exception.** It can send any command, on its own connection. A list of dangerous commands asks for confirmation on stage servers and for the typed server name on prod servers; dev and local servers are not asked. Replies to large reads such as `HGETALL` ask first when the result is big. It never sends a command twice either.
+- **Nothing sensitive is logged.** The audit log records the command name, the key, a digest of the new value and the result, never the value or a password. The console history masks `AUTH` and similar commands. Nothing is uploaded; Kelid has no telemetry.
+
+Every server is writable, so tag your servers honestly and keep a backup of anything you cannot lose.
 
 ## Install
 
