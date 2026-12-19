@@ -4,7 +4,9 @@ Only gets/sets widgets and forwards events to the presenter.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from pathlib import Path
+
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QLabel, QMainWindow, QMenu, QMessageBox, QSplitter, QStackedWidget,
                                QTreeWidget, QTreeWidgetItem, QWidget)
@@ -48,6 +50,12 @@ class MainWindowView(QMainWindow):
         split.setChildrenCollapsible(False)
         split.setHandleWidth(theme.HANDLE_W)
         self.setCentralWidget(split)
+
+        self.logo = logo = QLabel(objectName="appLogo")      # the brand mark, left of the menus (like an IDE's title row)
+        logo.setPixmap(QIcon((Path(__file__).parent / "assets" / "kelid.svg").as_posix()).pixmap(QSize(22, 22)))
+        logo.setContentsMargins(6, 0, 4, 0)
+        self.menuBar().setCornerWidget(logo, Qt.Corner.TopLeftCorner)
+        logo.show()
 
         menu = self.menuBar().addMenu("&Servers")
         self.add_action = QAction("&Add server…", self, shortcut=QKeySequence.StandardKey.New)
