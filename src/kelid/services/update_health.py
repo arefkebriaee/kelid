@@ -49,8 +49,12 @@ class UpdateHealth:
         self._write(d)
         return "rollback" if d["attempts"] >= MAX_ATTEMPTS else "probation"
 
-    def mark_healthy(self) -> None:
-        self.path.unlink(missing_ok=True)
+    def mark_healthy(self, running: str) -> None:
+        """Clear the probation of `running`. The version that is being replaced quits cleanly too; that must not clear the
+        probation of the version it just installed."""
+        d = self._read()
+        if d is None or d["to"] == running:
+            self.path.unlink(missing_ok=True)
 
     def rollback(self) -> tuple[Path, str] | None:
         """Put the kept previous file back in place. Returns (path, previous version) or None when there is nothing to restore."""

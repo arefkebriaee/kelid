@@ -209,8 +209,8 @@ def main() -> int:
     window.set_presenter(presenter)
     presenter.on_opened()
     window.show()
-    app.aboutToQuit.connect(health.mark_healthy)                # a clean quit is not a crash
-    QTimer.singleShot(15000, health.mark_healthy)               # the window stayed up: the new version is healthy
+    app.aboutToQuit.connect(lambda: health.mark_healthy(kelid.__version__))     # a clean quit is not a crash
+    QTimer.singleShot(15000, lambda: health.mark_healthy(kelid.__version__))    # the window stayed up: healthy
     if restored is not None:
         bp_update.show_notice(f"The updated version kept failing to start, so Kelid {restored[1]} was restored. It is used from the next start.")
     bp_update.on_startup()                      # a request only if the user opted in and a day has passed

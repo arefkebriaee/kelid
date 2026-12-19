@@ -257,8 +257,19 @@ def test_healthy_start_clears_probation(app_dir, tmp_path):
     health = UpdateHealth(tmp_path / "pending.json")
     installer(app_dir, health=health).install(INFO, ASSET, "0.0.1", noop, lambda: False)
     assert health.on_start("0.0.2") == "probation"
-    health.mark_healthy()
+    health.mark_healthy("0.0.2")
     assert health.on_start("0.0.2") == "none"
+
+
+def test_the_old_version_quitting_does_not_clear_the_new_versions_probation(app_dir, tmp_path):
+    """Update now > Restart now: the old process quits cleanly after the swap. That must not count as the new version being healthy."""
+    health = UpdateHealth(tmp_path / "pending.json")
+    installer(app_dir, health=health).install(INFO, ASSET, "0.0.1", noop, lambda: False)
+    health.mark_healthy("0.0.1")                                     # the old process's aboutToQuit
+    assert health.path.exists()
+    assert health.on_start("0.0.2") == "probation"
+    health.mark_healthy("0.0.2")
+    assert not health.path.exists()
 
 
 def test_running_another_version_clears_the_marker(app_dir, tmp_path):
