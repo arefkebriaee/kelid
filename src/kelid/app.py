@@ -6,7 +6,7 @@ import sys
 
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, QTimer, QUrl
+from PySide6.QtCore import QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QIcon
 from PySide6.QtWidgets import QApplication
 
@@ -19,7 +19,7 @@ from kelid.services.session import Session
 from kelid.services.update_download import HttpsDownloader
 from kelid.services.update_fetcher import HttpsFetcher
 from kelid.services.update_health import UpdateHealth
-from kelid.services.update_install import UpdateInstaller, detect_appimage
+from kelid.services.update_install import UpdateInstaller, detect_appimage, start_detached
 from kelid.services.update_service import UpdateService
 from kelid.services.update_store import UpdateStore
 from kelid.services.update_verify import PINNED_KEYS, PinnedKeyVerifier
@@ -188,7 +188,7 @@ def main() -> int:
     installer = UpdateInstaller(detect_appimage(os.environ), HttpsDownloader(), health=health)
 
     def restart(path) -> None:
-        QProcess.startDetached(str(path), [])
+        start_detached(path)
         app.quit()
 
     banner = UpdateBannerView()

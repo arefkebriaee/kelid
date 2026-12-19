@@ -47,6 +47,29 @@ def detect_appimage(env: Mapping[str, str]) -> Path | None:
     return p
 
 
+_LEAKED = ("APPDIR", "APPIMAGE", "ARGV0", "OWD", "QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "_MEIPASS2")
+
+
+def restart_environment(env: Mapping[str, str]) -> dict[str, str]:
+    """The environment for the relaunched app: the running AppImage's own runtime variables removed.
+
+    Without this the new process inherits QT_PLUGIN_PATH, LD_LIBRARY_PATH and PyInstaller's `_PYI_*` pointing into the old
+    AppImage's mount, which then stays mounted (and may be unmounted under the new process).
+    """
+    out = {k: v for k, v in env.items() if k not in _LEAKED and not k.startswith("_PYI_")}
+    if "LD_LIBRARY_PATH_ORIG" in out:                    # PyInstaller kept the user's own value here
+        out["LD_LIBRARY_PATH"] = out.pop("LD_LIBRARY_PATH_ORIG")
+    else:
+        out.pop("LD_LIBRARY_PATH", None)
+    return out
+
+
+def start_detached(path: Path, env: Mapping[str, str] | None = None) -> None:
+    """Start `path` as its own session with a clean environment and no inherited file descriptors."""
+    subprocess.Popen([str(path)], env=restart_environment(os.environ if env is None else env), close_fds=True,
+                     start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def run_smoke(path: Path, expected: str) -> None:
     """Start the new package once with --version: it must run and report the version the manifest promised."""
     env = {k: v for k, v in os.environ.items() if k not in ("APPIMAGE", "APPDIR", "ARGV0", "OWD")}

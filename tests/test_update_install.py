@@ -16,7 +16,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from kelid.domain.update_check import ManifestError, UpdateAsset, UpdateInfo, UpdateSettings, evaluate
 from kelid.services.update_download import DownloadError, HttpsDownloader
 from kelid.services.update_health import UpdateHealth
-from kelid.services.update_install import InstallError, UpdateInstaller, detect_appimage, run_smoke
+from kelid.services.update_install import (InstallError, UpdateInstaller, detect_appimage, restart_environment, run_smoke,
+                                           start_detached)
 from kelid.services.update_verify import PinnedKeyVerifier
 from kelid.ui.update_banner_presenter import UpdateBannerPresenter
 
@@ -391,3 +392,28 @@ def test_signing_tool_lists_appimage_assets(tmp_path):
                        settings=UpdateSettings(), now=datetime.now(timezone.utc))
     assert info.assets == (UpdateAsset(img.name, f"https://github.com/arefkebriaee/kelid/releases/download/v0.0.2/{img.name}",
                                        len(NEW), SHA),)
+
+
+def test_restart_environment_drops_the_old_appimage_runtime():
+    env = {"HOME": "/home/u", "PATH": "/usr/bin", "DISPLAY": ":0", "XDG_CONFIG_HOME": "/c",
+           "APPDIR": "/tmp/.mount_old", "APPIMAGE": "/a/Kelid.AppImage", "ARGV0": "x", "OWD": "/o",
+           "QT_PLUGIN_PATH": "/tmp/.mount_old/p", "QML2_IMPORT_PATH": "/tmp/.mount_old/q", "_MEIPASS2": "m",
+           "_PYI_ARCHIVE_FILE": "/tmp/.mount_old/k", "_PYI_PARENT_PROCESS_LEVEL": "-1", "LD_LIBRARY_PATH": "/tmp/.mount_old/lib"}
+    out = restart_environment(env)
+    assert out == {"HOME": "/home/u", "PATH": "/usr/bin", "DISPLAY": ":0", "XDG_CONFIG_HOME": "/c"}     # nothing of the old mount left
+    assert restart_environment({**env, "LD_LIBRARY_PATH_ORIG": "/mine"})["LD_LIBRARY_PATH"] == "/mine"      # the user's own value is restored
+    assert "LD_LIBRARY_PATH_ORIG" not in restart_environment({**env, "LD_LIBRARY_PATH_ORIG": "/mine"})
+
+
+def test_start_detached_runs_the_file_with_a_clean_environment(tmp_path):
+    import time
+    marker = tmp_path / "out.txt"
+    f = tmp_path / "x.AppImage"
+    f.write_text(f"#!/bin/sh\necho \"$APPDIR|$QT_PLUGIN_PATH|$KEEP\" > {marker}\n")
+    f.chmod(0o755)
+    start_detached(f, {"PATH": "/usr/bin:/bin", "APPDIR": "/old", "QT_PLUGIN_PATH": "/old/p", "KEEP": "yes"})
+    for _ in range(50):
+        if marker.exists() and marker.read_text():
+            break
+        time.sleep(0.1)
+    assert marker.read_text().strip() == "||yes"
