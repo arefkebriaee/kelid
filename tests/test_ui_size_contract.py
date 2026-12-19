@@ -21,6 +21,8 @@ from kelid.ui.guide_view import GuideView
 from kelid.ui.main_window_presenter import ServerRow
 from kelid.ui.main_window_view import MainWindowView
 from kelid.ui.server_dialog_view import ServerDialogView
+from kelid.ui.update_banner_view import UpdateBannerView
+from kelid.ui.update_dialog_view import UpdateDialogView
 
 T = theme
 
@@ -132,6 +134,18 @@ def _views(app):
     ed.set_check_visible(True)
     ed.resize(*T.MIN_EDIT_DIALOG)
     out["edit"] = ed
+    ud = UpdateDialogView()
+    ud.set_presenter(P())
+    ud.show_settings(True, "stable", True)
+    ud.show_status("You have Kelid 0.0.1. Last checked: never.")
+    ud.show_disclosure("When this is on, Kelid asks github.com for a small signed file at most once a day. " * 3)
+    ud.resize(*T.MIN_UPDATE_DIALOG)
+    out["updates"] = ud
+    ub = UpdateBannerView()
+    ub.set_presenter(P())
+    ub.show_banner("Kelid 0.9.0 is available (you have 0.0.1).", True)
+    ub.resize(T.MIN_WINDOW[0], 44)
+    out["update_banner"] = ub
     for v in out.values():
         v.show()
     app.processEvents()

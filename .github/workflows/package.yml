@@ -18,7 +18,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y fakeroot
           python -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install PySide6-Essentials "redis[hiredis]" keyring pyinstaller
+          "$RUNNER_TEMP/venv/bin/pip" install PySide6-Essentials "redis[hiredis]" keyring cryptography pyinstaller
           mkdir -p "$RUNNER_TEMP/tools"
           curl -fsSL -o "$RUNNER_TEMP/tools/appimagetool" \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage

@@ -66,6 +66,7 @@ MIN_EDIT_DIALOG = (640, 440)
 MIN_PROMPT_DIALOG = (480, 220)
 MIN_BULK_DIALOG = (640, 480)
 MIN_CONSOLE_WINDOW = (640, 400)
+MIN_UPDATE_DIALOG = (520, 360)
 
 CHECK_ICON = (Path(__file__).parent / "assets" / "check.svg").as_posix()
 CHEVRON_ICON = (Path(__file__).parent / "assets" / "chevron.svg").as_posix()
@@ -227,6 +228,7 @@ QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 
 /* ---- labels and pills ---- */
+QFrame#updateBanner { background: #2A2438; border-bottom: 1px solid #4A5268; }
 QLabel#error { color: #FF8A80; } QLabel#warn { color: #F5B544; }
 QLabel#ok { color: #5FD38D; } QLabel#muted { color: #B4BAC8; }
 QLabel#warnText { color: #F5B544; } QLabel#errText { color: #FF8A80; }

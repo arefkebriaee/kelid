@@ -5,14 +5,20 @@ import sys
 
 from pathlib import Path
 
-from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QDesktopServices, QGuiApplication, QIcon
 from PySide6.QtWidgets import QApplication
 
+import kelid
 from kelid.domain.profile import ConnectionProfile
 from kelid.services.audit_log import FileAuditSink
 from kelid.services.profile_store import ProfileStore
 from kelid.services.secret_store import KeyringSecretStore
 from kelid.services.session import Session
+from kelid.services.update_fetcher import HttpsFetcher
+from kelid.services.update_service import UpdateService
+from kelid.services.update_store import UpdateStore
+from kelid.services.update_verify import PINNED_KEYS, PinnedKeyVerifier
 from kelid.ui.browser_presenter import BrowserPresenter
 from kelid.ui.browser_view import BrowserView
 from kelid.ui.command_log_presenter import CommandLogPresenter
@@ -41,6 +47,10 @@ from kelid.ui.qt_async import QtAsync, QtScheduler, QtWatch
 from kelid.ui.server_dialog_presenter import ServerDialogPresenter
 from kelid.ui.server_dialog_view import ServerDialogView
 from kelid.ui.theme import QSS
+from kelid.ui.update_banner_presenter import UpdateBannerPresenter
+from kelid.ui.update_banner_view import UpdateBannerView
+from kelid.ui.update_dialog_presenter import UpdateDialogPresenter
+from kelid.ui.update_dialog_view import UpdateDialogView
 from kelid.ui.value_panel_presenter import ValuePanelPresenter
 
 
@@ -165,10 +175,27 @@ def main() -> int:
         gp.on_opened()
         view.exec()
 
-    presenter = MainWindowPresenter(window, store, secrets, open_dialog, open_browser, open_guide)
+    verifier = PinnedKeyVerifier(PINNED_KEYS)
+    updates = UpdateService(HttpsFetcher(), verifier, UpdateStore(store.path.parent / "update.json"), kelid.__version__,
+                            configured=verifier.configured)
+    banner = UpdateBannerView()
+    bp_update = UpdateBannerPresenter(banner, updates, run_async, lambda url: QDesktopServices.openUrl(QUrl(url)))
+    banner.set_presenter(bp_update)
+    window.add_banner(banner)
+    bp_update.on_opened()
+
+    def open_updates() -> None:
+        view = UpdateDialogView(window)
+        dp = UpdateDialogPresenter(view, updates, run_async, bp_update.show_available)
+        view.set_presenter(dp)
+        dp.on_opened()
+        view.exec()
+
+    presenter = MainWindowPresenter(window, store, secrets, open_dialog, open_browser, open_guide, open_updates, kelid.__version__)
     window.set_presenter(presenter)
     presenter.on_opened()
     window.show()
+    bp_update.on_startup()                      # a request only if the user opted in and a day has passed
     return app.exec()
 
 

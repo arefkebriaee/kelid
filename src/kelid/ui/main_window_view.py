@@ -9,7 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QLabel, QMainWindow, QMenu, QMessageBox, QSplitter, QStackedWidget,
-                               QTreeWidget, QTreeWidgetItem, QWidget)
+                               QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from kelid.ui import theme
 from kelid.ui.main_window_presenter import ServerRow
@@ -49,7 +49,12 @@ class MainWindowView(QMainWindow):
         split.setSizes([280, 820])
         split.setChildrenCollapsible(False)
         split.setHandleWidth(theme.HANDLE_W)
-        self.setCentralWidget(split)
+        body = QWidget()                                   # the update banner (hidden by default) sits above the splitter
+        self._body = QVBoxLayout(body)
+        self._body.setContentsMargins(0, 0, 0, 0)
+        self._body.setSpacing(0)
+        self._body.addWidget(split, 1)
+        self.setCentralWidget(body)
 
         self.logo = logo = QLabel(objectName="appLogo")      # the brand mark, left of the menus (like an IDE's title row)
         logo.setPixmap(QIcon((Path(__file__).parent / "assets" / "kelid.svg").as_posix()).pixmap(QSize(22, 22)))
@@ -75,8 +80,16 @@ class MainWindowView(QMainWindow):
         view_menu.addAction(self.log_action)
         self.log_action.triggered.connect(lambda: self.presenter.on_toggle_command_log())
         self.guide_action = QAction("&User guide", self, shortcut=QKeySequence.StandardKey.HelpContents)
-        self.menuBar().addMenu("&Help").addAction(self.guide_action)
+        self.updates_action = QAction("Check for &updates…", self)
+        help_menu = self.menuBar().addMenu("&Help")
+        help_menu.addAction(self.guide_action)
+        help_menu.addAction(self.updates_action)
+        self.about_action = QAction("&About Kelid", self)
+        help_menu.addSeparator()
+        help_menu.addAction(self.about_action)
+        self.about_action.triggered.connect(lambda: self.presenter.on_show_about())
         self.guide_action.triggered.connect(lambda: self.presenter.on_show_guide())
+        self.updates_action.triggered.connect(lambda: self.presenter.on_show_updates())
 
         self.add_action.triggered.connect(lambda: self.presenter.on_add_server())
         self.open_action.triggered.connect(lambda: self.presenter.on_open_server())
@@ -90,6 +103,10 @@ class MainWindowView(QMainWindow):
 
     def set_presenter(self, presenter) -> None:
         self.presenter = presenter
+
+    def add_banner(self, banner: QWidget) -> None:
+        """Wiring hook for the composition root: the update banner, shown above the panels."""
+        self._body.insertWidget(0, banner)
 
     def add_panel(self, profile_id: str, panel: QWidget) -> None:
         """Wiring hook for the composition root: registers a server's browser panel."""
@@ -228,6 +245,9 @@ class MainWindowView(QMainWindow):
 
     def confirm(self, title: str, text: str) -> bool:
         return QMessageBox.question(self, title, text) == QMessageBox.StandardButton.Yes
+
+    def show_about(self, title: str, text: str) -> None:
+        QMessageBox.about(self, title, text)
 
     def show_message(self, text: str) -> None:
         QMessageBox.warning(self, "Kelid", text)

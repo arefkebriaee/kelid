@@ -4,7 +4,7 @@ version = "0.0.1"
 description = "Desktop client for Redis and Valkey"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-dependencies = ["PySide6-Essentials", "redis[hiredis]", "keyring"]
+dependencies = ["PySide6-Essentials", "redis[hiredis]", "keyring", "cryptography"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

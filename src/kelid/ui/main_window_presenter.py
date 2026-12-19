@@ -34,6 +34,7 @@ class MainWindowView(Protocol):
     def clear_databases(self, profile_id: str) -> None: ...
     def confirm(self, title: str, text: str) -> bool: ...
     def show_message(self, text: str) -> None: ...
+    def show_about(self, title: str, text: str) -> None: ...
 
 
 # opens the Add/Edit dialog; calls on_saved(profile) after a successful save
@@ -52,13 +53,16 @@ def row_from_profile(p: ConnectionProfile) -> ServerRow:
 class MainWindowPresenter:
     def __init__(self, view: MainWindowView, store: ProfileStore, secrets: SecretStore,
                  open_dialog: DialogOpener, open_browser: BrowserOpener,
-                 open_guide: Callable[[], None] = lambda: None):
+                 open_guide: Callable[[], None] = lambda: None, open_updates: Callable[[], None] = lambda: None,
+                 version: str = ""):
         self._view = view
         self._store = store
         self._secrets = secrets
         self._open_dialog = open_dialog
         self._open_browser = open_browser
         self._open_guide = open_guide
+        self._open_updates = open_updates
+        self._version = version
         self._profiles: list[ConnectionProfile] = []
         self._selected: str | None = None
         self._open: dict[str, BrowserPresenter] = {}
@@ -79,6 +83,13 @@ class MainWindowPresenter:
 
     def on_show_guide(self) -> None:
         self._open_guide()
+
+    def on_show_about(self) -> None:
+        self._view.show_about("About Kelid", f"<b>Kelid {self._version}</b><br>A desktop client for Redis and Valkey.<br>"
+                              "MIT licensed. An independent project, not affiliated with Redis Ltd. or the Valkey project.")
+
+    def on_show_updates(self) -> None:
+        self._open_updates()
 
     def on_open_server(self) -> None:
         p = self._current()
