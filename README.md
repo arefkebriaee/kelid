@@ -2,7 +2,7 @@
 
 > A desktop client for Redis and Valkey that shows you what is really stored, and changes only what you ask it to.
 
-**Status: pre-release, no published release yet.** The editing features are complete and the first public build (v0.9 beta) waits for a 30-day trial on real servers. You can browse, create and edit keys of the five core types (string, hash, list, set, sorted set), rename, duplicate, set expiry, delete one key or many by pattern, and run any command in a console that asks before dangerous ones. The test suite passes against Redis 7.2, 7.4 and 8.0 and Valkey 8 and 9, including values of 100 MB and collections of a million members. Every server is writable, so point Kelid at data you can afford to lose. Not built yet: streams, Pub/Sub, SSH tunnels, mutual TLS and platforms other than Ubuntu. Expect rough edges.
+**Status: beta, published as pre-releases.** The editing features are complete. The 0.9.x builds are on the [Releases page](https://github.com/arefkebriaee/kelid/releases) as pre-releases while Kelid is tried for 30 days on real servers before a stable release. You can browse, create and edit keys of the five core types (string, hash, list, set, sorted set), rename, duplicate, set expiry, delete one key or many by pattern, and run any command in a console that asks before dangerous ones. The test suite passes against Redis 7.2, 7.4 and 8.0 and Valkey 8 and 9, including values of 100 MB and collections of a million members. Every server is writable, so point Kelid at data you can afford to lose. Not built yet: streams, Pub/Sub, SSH tunnels, mutual TLS and platforms other than Ubuntu. Expect rough edges.
 
 Kelid is an independent project. It is not affiliated with Redis Ltd. or the Valkey project.
 
@@ -34,7 +34,7 @@ Every server is writable, so tag your servers honestly and keep a backup of anyt
 
 ## Install
 
-> Packages are attached to each GitHub release. No release has been published yet, so until one is, use [Run from source](#run-from-source). The packages are not signed yet; check the download against `SHA256SUMS` from the same release.
+> Packages are attached to each GitHub release on the [Releases page](https://github.com/arefkebriaee/kelid/releases). The 0.9.x builds are pre-releases, so GitHub does not show them as "latest": open the release list. The packages are not signed yet; check the download against `SHA256SUMS` from the same release. You can also [run from source](#run-from-source).
 
 Ubuntu (x86_64) is the first supported platform. Pick one package:
 
@@ -46,7 +46,7 @@ chmod +x Kelid-<version>-x86_64.AppImage
 ./Kelid-<version>-x86_64.AppImage
 ```
 
-If it does not start, Ubuntu 22.04 and newer may lack FUSE 2: install it with `sudo apt install libfuse2t64` (`libfuse2` on 22.04), or run `./Kelid-<version>-x86_64.AppImage --appimage-extract-and-run`.
+Keep the AppImage in a folder you own (for example `~/Applications`) and do not run it from a download or build folder that gets cleaned: the in-app update replaces this file. If it does not start, Ubuntu 22.04 and newer may lack FUSE 2: install it with `sudo apt install libfuse2t64` (`libfuse2` on 22.04), or run `./Kelid-<version>-x86_64.AppImage --appimage-extract-and-run`.
 
 **.deb** (installs to `/opt/kelid`, adds `kelid` to your menu and `PATH`)
 
@@ -69,12 +69,12 @@ Kelid can tell you when a newer version exists. This is **off by default**: unti
 
 **AppImage: update in place.** If you run Kelid from an AppImage in a folder you can write to, the banner also has **Update now**. Kelid then:
 
-1. downloads the new AppImage from GitHub with a progress bar and a Cancel button, and checks its size and SHA-256 against the signed update information (a mismatch deletes the download);
+1. downloads the new AppImage from GitHub (the file is about 65 MB) with a progress bar and a Cancel button, and checks its size and SHA-256 against the signed update information (a mismatch deletes the download);
 2. starts the new file once to confirm it runs and reports the expected version;
 3. replaces the old file in the same place and under the same name, so shortcuts keep working, and keeps the old version next to it as `<name>.prev`;
 4. asks before restarting. **Restart now** closes the app, including open server connections.
 
-If the new version fails to stay running for three starts in a row, Kelid puts the `.prev` file back and tells you. If a new version cannot start at all, run the `.prev` file, or rename it over the broken one. If the update cannot be applied (read-only folder, not enough disk space, a failed check), nothing is changed and the banner says why.
+The new file keeps the old file's name, so a file called `Kelid.AppImage` stays that name. If the new version fails to stay running for three starts in a row, Kelid puts the `.prev` file back and tells you. If a new version cannot start at all, run the `.prev` file, or rename it over the broken one. If the update cannot be applied (read-only folder, not enough disk space, a failed check), nothing is changed and the banner says why.
 
 **Everything else (`.deb`, source, read-only location): update by hand.** Follow **Release notes** to the release page, download the package you installed with and install it the same way as above:
 
