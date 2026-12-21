@@ -55,10 +55,50 @@ jobs:
           name: kelid-linux
           path: dist/*
 
+  # Install the freshly built .deb on clean systems and start it: catches missing dependencies and a too-new glibc.
+  install-test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4
+        with:
+          name: kelid-linux
+          path: dist
+      - name: Install the .deb with apt (dependencies are resolved from the system)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./dist/kelid_*.deb
+      - name: Installed files and shared libraries
+        run: |
+          test -x /usr/bin/kelid
+          test -f /usr/share/applications/kelid.desktop
+          kelid --version
+          missing="$(LD_LIBRARY_PATH=/opt/kelid/_internal find /opt/kelid -type f \( -name '*.so*' -o -perm /111 \) -exec ldd {} \; 2>/dev/null | grep 'not found' | sort -u || true)"
+          if [ -n "$missing" ]; then echo "missing libraries:"; echo "$missing"; exit 1; fi
+      - name: Start the app (headless) and check it stays up
+        run: |
+          export HOME="$RUNNER_TEMP/home" XDG_CONFIG_HOME="$RUNNER_TEMP/home/.config" QT_QPA_PLATFORM=offscreen
+          mkdir -p "$HOME"
+          set +e
+          timeout 8 kelid
+          code=$?
+          # 124 = still running when the timer stopped it, which is the pass condition
+          [ "$code" = 124 ] || { echo "kelid exited early with code $code" >&2; exit 1; }
+      - name: Remove
+        run: |
+          sudo apt-get remove -y kelid
+          test ! -e /usr/bin/kelid
+
   # Put the new .deb next to the release of the tag, if the maintainer already created it. Never replaces an existing file:
   # the AppImage there is covered by the signed update manifest.
   attach:
-    needs: build
+    needs: [build, install-test]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -80,9 +120,9 @@ jobs:
           fi
 
   apt:
-    needs: build
+    needs: [build, install-test]
     # run after a good build on a tag, or on the schedule (where the build job is skipped)
-    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'schedule') }}
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') && (needs.install-test.result == 'success' || needs.install-test.result == 'skipped') && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'schedule') }}
     runs-on: ubuntu-24.04
     environment: apt-publish
     concurrency:
