@@ -49,6 +49,8 @@ from kelid.ui.main_window_presenter import MainWindowPresenter
 from kelid.ui.main_window_view import MainWindowView
 from kelid.ui.qt_async import QtAsync, QtScheduler, QtWatch
 from kelid.ui.server_dialog_presenter import ServerDialogPresenter
+from kelid.ui.databases_dialog_presenter import DatabasesDialogPresenter
+from kelid.ui.databases_dialog_view import DatabasesDialogView
 from kelid.ui.server_dialog_view import ServerDialogView
 from kelid.ui.theme import QSS
 from kelid.ui.update_banner_presenter import UpdateBannerPresenter
@@ -72,6 +74,13 @@ def main() -> int:
     def open_dialog(profile: ConnectionProfile | None, on_saved) -> None:
         view = ServerDialogView(window)
         presenter = ServerDialogPresenter(view, store, secrets, run_async, profile, on_saved)
+        view.set_presenter(presenter)
+        presenter.on_opened()
+        view.exec()
+
+    def open_databases(name, databases, current, hidden, on_apply) -> None:
+        view = DatabasesDialogView(window)
+        presenter = DatabasesDialogPresenter(view, name, databases, current, hidden, on_apply)
         view.set_presenter(presenter)
         presenter.on_opened()
         view.exec()
@@ -205,7 +214,7 @@ def main() -> int:
         dp.on_opened()
         view.exec()
 
-    presenter = MainWindowPresenter(window, store, secrets, open_dialog, open_browser, open_guide, open_updates, kelid.__version__)
+    presenter = MainWindowPresenter(window, store, secrets, open_dialog, open_browser, open_guide, open_updates, kelid.__version__, open_databases)
     window.set_presenter(presenter)
     presenter.on_opened()
     window.show()

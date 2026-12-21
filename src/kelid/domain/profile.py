@@ -43,7 +43,12 @@ class ConnectionProfile:
     tls_skip_verify: bool = False
     resp: str = "auto"
     has_password: bool = False
+    hidden_dbs: list[int] = field(default_factory=list)   # databases the user chose to hide in the sidebar (a deny-list)
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
+
+    def __post_init__(self) -> None:
+        self.hidden_dbs = sorted({d for d in self.hidden_dbs if isinstance(d, int) and not isinstance(d, bool) and d >= 0}) \
+            if isinstance(self.hidden_dbs, list) else []
 
     def effective_color(self) -> str:
         return self.color or ENV_COLORS.get(self.env, ENV_COLORS["other"])

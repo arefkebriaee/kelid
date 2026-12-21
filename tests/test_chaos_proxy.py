@@ -372,7 +372,7 @@ def is_getrange(key):
     return lambda c: c[0].upper() == b"GETRANGE" and c[1] == key
 
 
-HANDSHAKE = {b"HELLO", b"PING", b"INFO", b"DBSIZE", b"SELECT", b"CLIENT", b"AUTH"}
+HANDSHAKE = {b"HELLO", b"PING", b"INFO", b"DBSIZE", b"SELECT", b"CLIENT", b"AUTH", b"CONFIG"}   # CONFIG GET databases only (the gate allows nothing else)
 
 
 # =============================================================================================

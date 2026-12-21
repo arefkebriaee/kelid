@@ -160,3 +160,13 @@ def test_script_digests_are_pinned():
     assert {k: scripts.sha1(v) for k, v in scripts.SCRIPTS.items()} == PINNED_DIGESTS
     assert scripts.sha1(scripts.SET_STRING_CAS) == "3f47bdfdbdf95bf920887e99bf4f628e4f9dfc28"
     assert scripts.digests() == frozenset(PINNED_DIGESTS.values())          # the gate's registry is exactly this set
+
+
+def test_only_config_get_databases_is_allowed_from_config():
+    g = CommandGate()
+    g.check(("CONFIG", "GET", "databases"))
+    g.check((b"config", b"get", b"DATABASES"))
+    for bad in (("CONFIG", "GET", "*"), ("CONFIG", "GET", "databases", "port"), ("CONFIG", "SET", "databases", "32"),
+                ("CONFIG", "GET", "requirepass"), ("CONFIG",)):
+        with pytest.raises(CommandNotAllowed):
+            g.check(bad)

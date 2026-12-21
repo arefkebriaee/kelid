@@ -57,7 +57,7 @@ def test_session_scan_uses_gate_and_meta():
 class ManualSession:
     """Futures are resolved by the test, one at a time."""
     def __init__(self):
-        self.profile = ConnectionProfile(name="t"); self.pending = []; self.closed = False; self.scans = []
+        self.profile = ConnectionProfile(name="t"); self.pending = []; self.closed = False; self.scans = []; self.info = None
     def _f(self): f = Future(); self.pending.append(f); return f
     def connect(self): return self._f()
     def switch_db(self, db): return self._f()
@@ -100,7 +100,7 @@ INFO = SessionInfo("Redis", "7.0", 3, 0, 4, {0: 4, 3: 10})
 class FakeEvents:
     def __init__(self): self.calls = []
     def on_state(self, pid, state, text): self.calls.append(("state", state, text))
-    def on_databases(self, pid, dbs, cur): self.calls.append(("dbs", dbs, cur))
+    def on_databases(self, pid, dbs, cur, more=0): self.calls.append(("dbs", dbs, cur) if not more else ("dbs", dbs, cur, more))
 
 
 class FakePanel:
@@ -325,3 +325,34 @@ def test_read_page_list_zset_offsets_and_exact_scores():
 def test_get_range_bounds():
     s, c = session_with({"GETRANGE": lambda k, a, b: b"xyz"})
     assert s.get_range(b"k", 10, 3).result(5) == b"xyz" and ("GETRANGE", b"k", 10, 12) in c.sent
+
+
+def test_every_database_is_listed_including_empty_ones():
+    p, v, s = mk()
+    s.resolve(SessionInfo("Redis", "7.0", 3, 0, 4, {0: 4, 3: 10}, 6))
+    assert ("dbs", [(0, 4), (1, 0), (2, 0), (3, 10), (4, 0), (5, 0)], 0) in p.ev.calls
+
+
+def test_a_huge_database_count_lists_the_first_256_and_the_ones_with_keys():
+    p, v, s = mk()
+    s.resolve(SessionInfo("Redis", "7.0", 3, 0, 4, {0: 4, 900: 2}, 1000))
+    rows = [c for c in p.ev.calls if c[0] == "dbs"][-1]
+    assert len(rows[1]) == 257 and rows[1][-1] == (900, 2) and rows[3] == 1000 - 257
+
+
+def test_keyspace_refresh_keeps_the_empty_databases_listed():
+    p, v, s = mk()
+    s.resolve(SessionInfo("Redis", "7.0", 3, 0, 4, {0: 4}, 3))
+    s.resolve(ScanPage(0, [], [], []))
+    s.resolve({0: 4})                               # the keyspace refresh after the scan
+    assert [c for c in p.ev.calls if c[0] == "dbs"][-1] == ("dbs", [(0, 4), (1, 0), (2, 0)], 0)
+
+
+def test_refused_database_switch_goes_back_to_the_old_database():
+    p, v, s = mk()
+    s.resolve(INFO); s.resolve(ScanPage(0, [], [], []))
+    p.on_db_changed(5)
+    s.info = INFO                                     # the session went back to DB 0 after the refusal
+    s.pending.pop().set_exception(RuntimeError("ERR DB index is out of range"))
+    assert ("show_notice", ("Cannot open DB 5: The database index is not available on this server.",)) in v.calls
+    assert ("state", "failed", "") not in p.ev.calls and p.ev.calls[-1][0] == "dbs"

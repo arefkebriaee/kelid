@@ -30,7 +30,8 @@ class MainWindowView(Protocol):
     def show_panel(self, profile_id: str | None) -> None: ...      # None = the welcome page
     def remove_panel(self, profile_id: str) -> None: ...
     def set_server_state(self, profile_id: str, state: str, text: str) -> None: ...
-    def show_databases(self, profile_id: str, databases: list[tuple[int, int]], current: int) -> None: ...
+    def show_databases(self, profile_id: str, databases: list[tuple[int, int]], current: int, more: int = 0,
+                       hidden: int = 0, hidden_with_keys: int = 0) -> None: ...   # databases = the ones to show
     def clear_databases(self, profile_id: str) -> None: ...
     def confirm(self, title: str, text: str) -> bool: ...
     def show_message(self, text: str) -> None: ...
@@ -41,6 +42,8 @@ class MainWindowView(Protocol):
 DialogOpener = Callable[[ConnectionProfile | None, Callable[[ConnectionProfile], None]], None]
 # builds the panel + session for a server and returns its presenter; events = the main presenter
 BrowserOpener = Callable[[ConnectionProfile, "BrowserEvents"], "BrowserPresenter"]
+# opens the Databases dialog: (server name, all databases (db, keys), current db, hidden dbs, on_apply(new hidden list))
+DatabasesOpener = Callable[[str, list[tuple[int, int]], int, list[int], Callable[[list[int]], None]], None]
 
 
 def row_from_profile(p: ConnectionProfile) -> ServerRow:
@@ -54,7 +57,7 @@ class MainWindowPresenter:
     def __init__(self, view: MainWindowView, store: ProfileStore, secrets: SecretStore,
                  open_dialog: DialogOpener, open_browser: BrowserOpener,
                  open_guide: Callable[[], None] = lambda: None, open_updates: Callable[[], None] = lambda: None,
-                 version: str = ""):
+                 version: str = "", open_databases: DatabasesOpener = lambda *a: None):
         self._view = view
         self._store = store
         self._secrets = secrets
@@ -63,11 +66,12 @@ class MainWindowPresenter:
         self._open_guide = open_guide
         self._open_updates = open_updates
         self._version = version
+        self._open_databases = open_databases
         self._profiles: list[ConnectionProfile] = []
         self._selected: str | None = None
         self._open: dict[str, BrowserPresenter] = {}
         self._state: dict[str, tuple[str, str]] = {}
-        self._dbs: dict[str, tuple[list[tuple[int, int]], int]] = {}
+        self._dbs: dict[str, tuple[list[tuple[int, int]], int, int]] = {}
 
     def on_opened(self) -> None:
         self._view.set_title("Kelid")
@@ -130,10 +134,22 @@ class MainWindowPresenter:
             self._dbs.pop(profile_id, None)
         self._view.set_server_state(profile_id, state, text)
 
-    def on_databases(self, profile_id: str, databases: list[tuple[int, int]], current: int) -> None:
+    def on_databases(self, profile_id: str, databases: list[tuple[int, int]], current: int, more: int = 0) -> None:
         if profile_id in self._open:
-            self._dbs[profile_id] = (databases, current)
-            self._view.show_databases(profile_id, databases, current)
+            self._dbs[profile_id] = (databases, current, more)
+            self._show_dbs(profile_id)
+
+    def on_choose_databases(self) -> None:
+        p = self._current()
+        if p is None or p.id not in self._dbs:
+            return
+        rows, current, _more = self._dbs[p.id]
+        self._open_databases(p.name, rows, current, list(p.hidden_dbs), lambda hidden, pid=p.id: self._set_hidden(pid, hidden))
+
+    def on_show_all_databases(self) -> None:
+        p = self._current()
+        if p is not None:
+            self._set_hidden(p.id, [])
 
     def on_edit_server(self) -> None:
         p = self._current()
@@ -166,6 +182,27 @@ class MainWindowPresenter:
         self._sync_actions()
 
     # ---- internals
+    def _show_dbs(self, pid: str) -> None:
+        """Send the sidebar the databases to show; the ones the user hid are counted in the footer instead."""
+        rows, current, more = self._dbs[pid]
+        profile = next((p for p in self._profiles if p.id == pid), None)
+        hidden = set(profile.hidden_dbs) if profile and len(rows) > 1 else set()      # cluster: DB 0 only, nothing to hide
+        shown = [r for r in rows if r[0] not in hidden or r[0] == current]
+        gone = [r for r in rows if r[0] in hidden and r[0] != current]
+        self._view.show_databases(pid, shown, current, more, len(gone), sum(1 for _d, n in gone if n))
+
+    def _set_hidden(self, pid: str, hidden: list[int]) -> None:
+        profile = next((p for p in self._profiles if p.id == pid), None)
+        if profile is None:
+            return
+        profile.hidden_dbs = sorted(set(hidden))
+        try:
+            self._store.upsert(profile)
+        except OSError as exc:
+            self._view.show_message(f"Could not save the choice: {exc}")
+        if pid in self._dbs:
+            self._show_dbs(pid)
+
     def _after_save(self, profile: ConnectionProfile) -> None:
         for i, p in enumerate(self._profiles):
             if p.id == profile.id:
@@ -203,5 +240,5 @@ class MainWindowPresenter:
             if pid in self._state:
                 self._view.set_server_state(pid, *self._state[pid])
             if pid in self._dbs:
-                self._view.show_databases(pid, *self._dbs[pid])
+                self._show_dbs(pid)
         self._sync_actions()

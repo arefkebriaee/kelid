@@ -138,7 +138,7 @@ class FakeMain:
     def show_panel(self, pid): self.panel = pid
     def remove_panel(self, pid): self.removed.append(pid)
     def set_server_state(self, pid, st, tx): self.states[pid] = (st, tx)
-    def show_databases(self, pid, dbs, cur): self.dbs[pid] = (dbs, cur)
+    def show_databases(self, pid, dbs, cur, more=0, hidden=0, hidden_keys=0): self.dbs[pid] = (dbs, cur); self.hidden = (hidden, hidden_keys)
     def clear_databases(self, pid): self.dbs.pop(pid, None)
     def confirm(self, t, x): return self.ok
     def show_message(self, m): self.msgs.append(m)
@@ -193,3 +193,79 @@ def test_main_presenter_opens_guide(tmp_path):
     called = []
     mp = MainWindowPresenter(FakeMain(), ProfileStore(tmp_path / "p.json"), FakeSecrets(), None, None, lambda: called.append(1))
     mp.on_show_guide(); assert called == [1]
+
+
+# ---- hiding databases in the sidebar ------------------------------------------------------------
+def _open_main(tmp_path, hidden=()):
+    store = ProfileStore(tmp_path / "p.json")
+    prof = ConnectionProfile(name="s", hidden_dbs=list(hidden))
+    store.upsert(prof)
+    opened = []
+    mp = MainWindowPresenter(FakeMain(), store, FakeSecrets(), None, None,
+                             open_databases=lambda *a: opened.append(a))
+    mp.on_opened(); mp._selected = prof.id; mp._open[prof.id] = object()
+    return mp, mp._view, store, prof, opened
+
+
+ROWS = [(0, 5), (1, 0), (2, 0), (3, 9), (4, 0)]
+
+
+def test_profile_hidden_dbs_default_and_cleanup():
+    assert ConnectionProfile(name="a").hidden_dbs == []
+    assert ConnectionProfile(name="a", hidden_dbs=[3, 1, 3, -2, True, "x"]).hidden_dbs == [1, 3]
+    assert ConnectionProfile.from_dict({"name": "old"}).hidden_dbs == []
+
+
+def test_hidden_databases_are_filtered_and_counted(tmp_path):
+    mp, v, store, prof, _ = _open_main(tmp_path, hidden=[1, 2, 3])
+    mp.on_databases(prof.id, ROWS, 0)
+    assert v.dbs[prof.id] == ([(0, 5), (4, 0)], 0) and v.hidden == (3, 1)        # 3 hidden, 1 of them has keys
+
+
+def test_the_database_in_use_is_never_hidden(tmp_path):
+    mp, v, store, prof, _ = _open_main(tmp_path, hidden=[0, 1])
+    mp.on_databases(prof.id, ROWS, 0)
+    assert [d for d, _ in v.dbs[prof.id][0]] == [0, 2, 3, 4] and v.hidden == (1, 0)
+
+
+def test_cluster_single_database_ignores_the_hidden_list(tmp_path):
+    mp, v, store, prof, _ = _open_main(tmp_path, hidden=[0])
+    mp.on_databases(prof.id, [(0, 2)], 0)
+    assert v.dbs[prof.id] == ([(0, 2)], 0) and v.hidden == (0, 0)
+
+
+def test_choosing_databases_saves_and_applies_live(tmp_path):
+    mp, v, store, prof, opened = _open_main(tmp_path)
+    mp.on_databases(prof.id, ROWS, 0)
+    mp.on_choose_databases()
+    name, rows, current, hidden, apply = opened[0]
+    assert (name, rows, current, hidden) == ("s", ROWS, 0, [])
+    apply([1, 2, 4])
+    assert [d for d, _ in v.dbs[prof.id][0]] == [0, 3] and v.hidden == (3, 0)
+    assert store.load()[0].hidden_dbs == [1, 2, 4]                                # saved to disk
+    mp.on_show_all_databases()
+    assert len(v.dbs[prof.id][0]) == 5 and store.load()[0].hidden_dbs == []
+
+
+def test_databases_dialog_presenter_apply_keeps_unlisted_hidden_numbers():
+    from kelid.ui.databases_dialog_presenter import DatabasesDialogPresenter
+
+    class V:
+        def __init__(self): self.rows = None; self.checked = []; self.closed = None
+        def set_title(self, t): self.title = t
+        def set_rows(self, r): self.rows = r
+        def get_checked(self): return list(self.checked)
+        def set_all_checked(self, dbs): self.checked = list(dbs)
+        def close_dialog(self, ok): self.closed = ok
+    v, out = V(), []
+    p = DatabasesDialogPresenter(v, "s", ROWS, 3, [1, 999], out.append)
+    p.on_opened()
+    assert v.title == "Databases on s"
+    assert [(r.db, r.checked, r.enabled) for r in v.rows] == [(0, True, True), (1, False, True), (2, True, True),
+                                                               (3, True, False), (4, True, True)]
+    assert v.rows[3].label.endswith("(in use)") and v.rows[1].label == "DB 1   ·   empty"
+    p.on_select_non_empty(); assert v.checked == [0, 3]
+    p.on_apply()
+    assert out == [[1, 2, 4, 999]] and v.closed is True                            # 999 was not listed: kept
+    p.on_select_none(); assert v.checked == [3]
+    p.on_select_all(); assert v.checked == [0, 1, 2, 3, 4]

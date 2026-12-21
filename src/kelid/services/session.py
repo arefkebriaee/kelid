@@ -27,6 +27,7 @@ from kelid.services.reconnect import (BackoffPolicy, ConnectionLost, ConnState, 
 from kelid.domain.paging import PAGE_ROWS, Deduper, Page, format_score
 from kelid.services.client_factory import open_client
 
+DEFAULT_DATABASES = 16     # the Redis and Valkey default, used when the server will not tell us
 TYPE_CODES = ("string", "hash", "list", "set", "zset", "stream")
 
 
@@ -38,6 +39,7 @@ class SessionInfo:
     db: int
     dbsize: int
     databases: dict[int, int] = field(default_factory=dict)  # db index -> key count (INFO keyspace)
+    db_count: int = 0        # how many databases the server has (0 = unknown: use what INFO keyspace shows)
 
 
 @dataclass
@@ -557,9 +559,34 @@ class Session:
         self.log.marker(f"-- connection #{self._connections}  {self.profile.host}:{self.profile.port}  DB {self.profile.db}")
         client, proto, product, version = self._opener(self.profile, password, self.log)
         self._client = client
+        keyspace = self._keyspace()
         self.info = SessionInfo(product, version, proto, self.profile.db, int(self._exec("DBSIZE")),
-                                self._keyspace())
+                                keyspace, self._db_count(keyspace))
         return self.info
+
+    def _db_count(self, keyspace: dict[int, int]) -> int:
+        """How many databases the server has: CONFIG GET databases, 16 when that is denied, 1 in cluster mode."""
+        try:
+            cluster = self._exec("INFO", "cluster")
+        except Exception as exc:
+            if is_connection_loss(exc):
+                raise
+            cluster = None
+        if isinstance(cluster, dict) and str(cluster.get("cluster_enabled", 0)) == "1":
+            return 1                                  # cluster mode has database 0 only
+        count = DEFAULT_DATABASES
+        try:
+            reply = self._exec("CONFIG", "GET", "databases")
+            if isinstance(reply, dict):
+                value = next(iter(reply.values()), None)
+            else:
+                value = reply[1] if reply and len(reply) >= 2 else None
+            count = int(_text(value)) if value is not None else count
+        except Exception as exc:
+            if is_connection_loss(exc):
+                raise
+        count = max(count, 1)
+        return max(count, self.profile.db + 1, max(keyspace, default=-1) + 1)    # never fewer than what exists
 
     def _keyspace(self) -> dict[int, int]:
         raw = self._exec("INFO", "keyspace")
@@ -584,7 +611,7 @@ class Session:
                 try:
                     self._connect_inner()            # the old client was closed: go back to the old database
                 except BaseException:
-                    pass
+                    self.info = None                 # could not go back either: callers must not trust the old info
             raise
         self._epoch += 1                             # the old connection's late failures must not count
         return self.info

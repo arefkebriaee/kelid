@@ -82,6 +82,8 @@ class CommandGate:
             return
         if name in WRITE_ALLOWED:
             raise CommandNotAllowed(f"{name} is not allowed: this server is open read-only")
+        if name == "CONFIG" and [_name_exact(a) for a in args] == ["config", "get", "databases"]:
+            return                                    # the one read of server config Kelid makes: how many databases exist
         raise CommandNotAllowed(f"{name} is not allowed: Kelid does not send this command")
 
     def check_wire(self, args) -> None:

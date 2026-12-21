@@ -68,6 +68,8 @@ class MainWindowView(QMainWindow):
         self.close_action = QAction("&Close connection", self, shortcut="Ctrl+W")
         self.edit_action = QAction("&Edit server…", self, shortcut="Ctrl+E")
         self.delete_action = QAction("&Delete server…", self, shortcut=QKeySequence.StandardKey.Delete)
+        self.databases_action = QAction("Data&bases…", self)
+        self.show_all_dbs_action = QAction("Show all databases", self)
         quit_action = QAction("&Quit", self, shortcut=QKeySequence.StandardKey.Quit)
         for a in (self.add_action, self.open_action, self.close_action, self.edit_action, self.delete_action):
             menu.addAction(a)
@@ -93,6 +95,9 @@ class MainWindowView(QMainWindow):
 
         self.add_action.triggered.connect(lambda: self.presenter.on_add_server())
         self.open_action.triggered.connect(lambda: self.presenter.on_open_server())
+        self.databases_action.triggered.connect(lambda: self.presenter.on_choose_databases())
+        self.show_all_dbs_action.triggered.connect(lambda: self.presenter.on_show_all_databases())
+        self.sidebar.itemClicked.connect(self._clicked)
         self.close_action.triggered.connect(lambda: self.presenter.on_close_server())
         self.edit_action.triggered.connect(lambda: self.presenter.on_edit_server())
         self.delete_action.triggered.connect(lambda: self.presenter.on_delete_server())
@@ -138,13 +143,24 @@ class MainWindowView(QMainWindow):
         else:
             self.sidebar.setCurrentItem(item)  # the presenter learns the selection through the normal signal
             if item.data(0, _KIND) == "server":
-                for a in (self.open_action, self.close_action, self.edit_action, self.delete_action):
+                for a in (self.open_action, self.close_action, self.edit_action):
                     menu.addAction(a)
+                if any(item.child(i).data(0, _KIND) == "db" for i in range(item.childCount())):
+                    menu.addAction(self.databases_action)
+                    menu.addAction(self.show_all_dbs_action)
+                menu.addAction(self.delete_action)
             else:
                 menu.addAction(self.close_action)
         menu.exec(self.sidebar.viewport().mapToGlobal(pos))
 
+    def _clicked(self, item: QTreeWidgetItem, _col: int) -> None:
+        if item.data(0, _KIND) == "hidden_note":
+            self.presenter.on_choose_databases()
+
     def _activated(self, item: QTreeWidgetItem, _col: int) -> None:
+        if item.data(0, _KIND) == "hidden_note":
+            self.presenter.on_choose_databases()
+            return
         if item.data(0, _KIND) == "server":
             self.presenter.on_selection_changed(item.data(0, _ROLE))
             self.presenter.on_open_server()
@@ -215,7 +231,8 @@ class MainWindowView(QMainWindow):
             item.addChild(note)
             item.setExpanded(True)
 
-    def show_databases(self, profile_id: str, databases: list[tuple[int, int]], current: int) -> None:
+    def show_databases(self, profile_id: str, databases: list[tuple[int, int]], current: int, more: int = 0,
+                       hidden: int = 0, hidden_with_keys: int = 0) -> None:
         item = self._server_item(profile_id)
         if item is None:
             return
@@ -224,7 +241,11 @@ class MainWindowView(QMainWindow):
         self.sidebar.blockSignals(True)
         self._clear_children(item)
         for db, keys in databases:
-            child = QTreeWidgetItem([f"DB {db}   ·   {keys:,} keys"])
+            what = "empty" if keys == 0 else f"{keys:,} key" + ("" if keys == 1 else "s")
+            child = QTreeWidgetItem([f"DB {db}   ·   {what}"])
+            child.setToolTip(0, f"Database {db} · {what} · click to open")
+            if keys == 0:
+                child.setForeground(0, QColor("#9AA1B2"))     # muted, but still plainly clickable
             child.setData(0, _ROLE, db)
             child.setData(0, _KIND, "db")
             child.setData(0, _SERVER_ID, profile_id)
@@ -236,6 +257,23 @@ class MainWindowView(QMainWindow):
             item.addChild(child)
             if db == current and (reselect or cur is None or cur is item):
                 self.sidebar.setCurrentItem(child)
+        if hidden > 0:
+            extra = f" · {hidden_with_keys} with keys" if hidden_with_keys else ""
+            foot = QTreeWidgetItem([f"{hidden} hidden{extra} · Choose…"])
+            foot.setData(0, _KIND, "hidden_note")
+            foot.setData(0, _SERVER_ID, profile_id)
+            foot.setIcon(0, _db_marker("transparent"))                  # an empty icon keeps the text in line with the rows
+            foot.setForeground(0, QColor("#8B93FF" if hidden_with_keys else "#9AA1B2"))
+            foot.setToolTip(0, "Databases you hid from this list. Click to change.")
+            item.addChild(foot)
+        if more > 0:
+            note = QTreeWidgetItem([f"… {more:,} more databases, not listed"])
+            note.setData(0, _KIND, "note")
+            note.setData(0, _SERVER_ID, profile_id)
+            note.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            note.setForeground(0, QColor("#9AA1B2"))
+            note.setToolTip(0, "Only databases with keys, and the first 256, are listed")
+            item.addChild(note)
         item.setExpanded(True)
         self.sidebar.blockSignals(False)
 

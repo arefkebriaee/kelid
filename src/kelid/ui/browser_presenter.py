@@ -14,6 +14,7 @@ from kelid.ui.command_log_presenter import CommandLogPresenter
 from kelid.ui.edit_targets import EditRequest
 from kelid.ui.value_panel_presenter import ValuePanelPresenter
 
+MAX_LISTED_DBS = 256               # a server may allow thousands of databases; list the first 256 and those with keys
 PAGE_COUNT = 1000
 MAX_KEYS = 1_000_000
 
@@ -57,12 +58,12 @@ class BrowserView(Protocol):
 class BrowserEvents(Protocol):
     """Told about this server's connection and database list (the main window's sidebar)."""
     def on_state(self, profile_id: str, state: str, text: str) -> None: ...  # connecting|connected|failed
-    def on_databases(self, profile_id: str, databases: list[tuple[int, int]], current: int) -> None: ...  # (db, keys)
+    def on_databases(self, profile_id: str, databases: list[tuple[int, int]], current: int, more: int = 0) -> None: ...  # (db, keys); more = databases not listed
 
 
 class _NoEvents:
     def on_state(self, profile_id, state, text): pass
-    def on_databases(self, profile_id, databases, current): pass
+    def on_databases(self, profile_id, databases, current, more=0): pass
 
 
 Watch = Callable[[object, Callable[[object], None]], None]
@@ -91,6 +92,8 @@ class BrowserPresenter:
         self._scanned_at: float | None = None
         self._scan_partial = False
         self._age_token = 0
+        self._switching_to: int | None = None   # the database a switch is opening
+        self._db_count = 0             # how many databases the server has (0 = unknown)
         self._lost = False             # the connection dropped after it had been up (reconnect flow)
         self._tick_token = 0
         self._resume_key: bytes | None = None
@@ -215,6 +218,7 @@ class BrowserPresenter:
         self._events.on_state(self._profile.id, "connecting", f"Switching to DB {db}…")
         self._view.set_connection_state("connecting", f"Switching to DB {db}…")
         gen = self._gen
+        self._switching_to = db
         self._watch(self._session.switch_db(db), lambda r: self._on_connected(r, gen))
 
     # ---- writing (ADR-0024): every server is always writable; there is no write mode ---------------------
@@ -400,6 +404,13 @@ class BrowserPresenter:
             if self._lost or isinstance(result, ConnectionLost):
                 return                  # the reconnect flow (on_conn_state) owns this
             label, message = classify_error(result)
+            target, self._switching_to = self._switching_to, None
+            info_back = self._session.info
+            if target is not None and info_back is not None and self._session.profile.db != target:
+                # the server refused SELECT: the session went back to the old database, so carry on there
+                self._view.show_notice(f"Cannot open DB {target}: {message}")
+                self._on_connected(info_back, gen)
+                return
             self._connected = False
             self._events.on_state(self._profile.id, "failed", label)
             self._view.set_connection_state("failed", label)
@@ -407,6 +418,8 @@ class BrowserPresenter:
             self._controls(False, False)
             return
         info: SessionInfo = result  # type: ignore[assignment]
+        self._switching_to = None
+        self._db_count = info.db_count
         self._connected = True
         self._value.set_available(True)
         self._dbsize = info.dbsize
@@ -486,10 +499,13 @@ class BrowserPresenter:
             self._request(page.cursor, gen)
 
     def _show_databases(self, databases: dict[int, int], current: int) -> None:
-        # every database with keys, plus the current one even when it is empty
-        merged = dict(databases)
-        merged.setdefault(current, 0)
-        self._events.on_databases(self._profile.id, sorted(merged.items()), current)
+        """Every database 0..N-1 (empty ones too); past MAX_LISTED_DBS only those with keys and the current one."""
+        count = max(self._db_count, current + 1, max(databases, default=-1) + 1)
+        keys = dict(databases)
+        keys.setdefault(current, 0)
+        shown = set(range(min(count, MAX_LISTED_DBS)) if self._db_count else ()) | {d for d, n in keys.items() if n} | {current}
+        rows = [(d, keys.get(d, 0)) for d in sorted(shown)]
+        self._events.on_databases(self._profile.id, rows, current, max(count - len(rows), 0) if self._db_count else 0)
 
     def _on_keyspace(self, result: object, gen: int) -> None:
         if gen != self._gen or self._closed or isinstance(result, BaseException):

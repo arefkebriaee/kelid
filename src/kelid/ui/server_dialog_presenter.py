@@ -207,6 +207,7 @@ class ServerDialogPresenter:
         if self._editing is not None:
             profile.id = self._editing.id
             profile.has_password = self._editing.has_password
+            profile.hidden_dbs = list(self._editing.hidden_dbs)     # chosen in the Databases dialog, not here
         try:
             if form.password:
                 self._secrets.set(profile.id, form.password)

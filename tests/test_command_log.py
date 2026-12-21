@@ -152,7 +152,7 @@ def test_every_logged_command_is_allow_listed_or_handshake():
     handshake = {"HELLO", "AUTH", "SELECT", "PING", "INFO"}
     for e in s.log.snapshot():
         if e.status != "info":
-            assert e.command in ALLOWED or e.command in handshake
+            assert e.command in ALLOWED or e.command in handshake or (e.command, e.args) == ("CONFIG", ("GET", "databases"))
     assert not [e for e in s.log.snapshot() if e.command == "KEYS"]
     s.close()
 
