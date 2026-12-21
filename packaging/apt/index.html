@@ -11,10 +11,10 @@ gpg --show-keys --fingerprint /etc/apt/keyrings/kelid.asc    # compare with the 
 sudo tee /etc/apt/sources.list.d/kelid.sources &lt;&lt;'EOF'
 Types: deb
 URIs: https://arefkebriaee.github.io/kelid/apt
-Suites: stable
+Suites: beta
 Components: main
 Architectures: amd64
 Signed-By: /etc/apt/keyrings/kelid.asc
 EOF
 sudo apt update &amp;&amp; sudo apt install kelid</pre>
-<p>Use <code>Suites: beta</code> to get pre-releases. The key is trusted for this repository only.</p>
+<p>Kelid is in beta, so only the <code>beta</code> suite exists for now; <code>stable</code> appears with version 1.0. The key is trusted for this repository only.</p>

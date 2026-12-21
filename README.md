@@ -52,10 +52,36 @@ Keep the AppImage in a folder you own (for example `~/Applications`) and do not 
 
 ```bash
 sha256sum -c SHA256SUMS --ignore-missing
-sudo apt install ./kelid_<version>_amd64.deb
+sudo apt install ./kelid_<version>-1_amd64.deb
 ```
 
 Remove it with `sudo apt remove kelid`. For saved passwords, Kelid needs a keyring such as `gnome-keyring` or KWallet; the `.deb` recommends one.
+
+**apt repository** (signed; updates arrive with `sudo apt upgrade`)
+
+Kelid is still in beta, so the repository only has the `beta` suite for now. The `stable` suite appears with version 1.0.
+
+```bash
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://arefkebriaee.github.io/kelid/apt/kelid.asc | sudo tee /etc/apt/keyrings/kelid.asc >/dev/null
+gpg --show-keys --fingerprint /etc/apt/keyrings/kelid.asc
+```
+
+The fingerprint must be `FD6A 2FE0 9669 203C 4886 118F CF20 5380 51DD 884F`. If it differs, stop and do not continue. Then add the source and install:
+
+```bash
+sudo tee /etc/apt/sources.list.d/kelid.sources <<'EOF'
+Types: deb
+URIs: https://arefkebriaee.github.io/kelid/apt
+Suites: beta
+Components: main
+Architectures: amd64
+Signed-By: /etc/apt/keyrings/kelid.asc
+EOF
+sudo apt update && sudo apt install kelid
+```
+
+The key is trusted for this repository only (`Signed-By`), not for the whole system.
 
 Your servers and settings live in `~/.config/kelid` (or `$XDG_CONFIG_HOME/kelid`), not in the install folder, so installing, updating or removing the app does not touch them.
 
@@ -79,7 +105,7 @@ The new file keeps the old file's name, so a file called `Kelid.AppImage` stays 
 **Everything else (`.deb`, source, read-only location): update by hand.** Follow **Release notes** to the release page, download the package you installed with and install it the same way as above:
 
 - **AppImage:** replace the old file with the new one and run `chmod +x` on it.
-- **.deb:** run `sudo apt install ./kelid_<new-version>_amd64.deb`. This upgrades in place. Kelid never installs a `.deb` itself, because that needs root. A signed apt repository is planned.
+- **.deb:** run `sudo apt install ./kelid_<new-version>-1_amd64.deb`. This upgrades in place. Kelid never installs a `.deb` itself, because that needs root. If you installed from the apt repository (see Install), `sudo apt update && sudo apt upgrade` does this for you.
 
 ## Run from source
 
