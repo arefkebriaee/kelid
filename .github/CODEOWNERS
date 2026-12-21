@@ -1,0 +1,3 @@
+# Changes to the build, release and signing pipeline need the maintainer's review.
+/.github/ @arefkebriaee
+/packaging/ @arefkebriaee

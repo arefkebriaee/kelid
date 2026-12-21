@@ -16,6 +16,7 @@ OUT="$1"; KEYID="$2"; shift 2
 VALID_DAYS="${VALID_DAYS:-30}"
 ARCH=amd64
 HERE="$(cd "$(dirname "$0")" && pwd)"
+[ -z "${PUBKEY_ASC:-}" ] || PUBKEY_ASC="$(readlink -f "$PUBKEY_ASC")"   # the script changes directory below
 
 gpg_sign() {   # non-interactive; the passphrase comes from the environment when set
   if [ -n "${APT_SIGNING_PASSPHRASE:-}" ]; then
