@@ -8,6 +8,10 @@ excludes = ["PySide6.QtNetwork", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.Qt
             "PySide6.QtSql", "PySide6.QtTest", "PySide6.QtDBus", "PySide6.QtXml", "tkinter", "pytest"]
 
 a = Analysis(["../src/kelid/__main__.py"], pathex=["../src"], datas=datas, hiddenimports=hidden, excludes=excludes)
+# Host graphics-stack libraries must come from the system (they match its GPU drivers), and only the console/embedded
+# Qt plugins (eglfs-kms), which a desktop never loads, ask for libgbm. A copy built on another system also drags in
+# libwayland-server, which a clean desktop install does not have.
+a.binaries = [b for b in a.binaries if not b[0].split("/")[-1].startswith(("libgbm.", "libdrm."))]
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="kelid", console=False, strip=False, upx=False)
 coll = COLLECT(exe, a.binaries, a.datas, name="kelid", strip=False, upx=False)
