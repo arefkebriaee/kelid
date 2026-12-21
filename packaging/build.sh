@@ -69,7 +69,7 @@ cp "$ROOT/LICENSE" "$DEB/usr/share/doc/kelid/copyright"
 # The oldest glibc the bundle can run on: the highest GLIBC_x.y symbol any bundled binary asks for (a package built on a
 # newer system than its users must say so, or apt installs it and it crashes at launch).
 LIBC_MIN="$(find "$DEB/opt" -type f \( -name '*.so*' -o -perm /111 \) -print0 \
-  | xargs -0 -r -n50 sh -c 'for f; do objdump -T "$f" 2>/dev/null; done' _ \
+  | xargs -0 -r -n50 sh -c 'for f; do objdump -T "$f" 2>/dev/null || true; done' _ \
   | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)"
 [ -n "$LIBC_MIN" ] || { echo "could not determine the glibc baseline" >&2; exit 1; }
 echo "glibc baseline: $LIBC_MIN"
