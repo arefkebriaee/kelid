@@ -228,6 +228,7 @@ class MainWindowView(QMainWindow):
             child.setData(0, _ROLE, db)
             child.setData(0, _KIND, "db")
             child.setData(0, _SERVER_ID, profile_id)
+            child.setIcon(0, _db_marker(item.data(0, _COLOR) or "#8B93FF"))
             if db == current:
                 f = QFont(child.font(0))
                 f.setBold(True)
@@ -265,6 +266,21 @@ class MainWindowView(QMainWindow):
         for c in item.takeChildren():
             del c
         self.sidebar.blockSignals(False)
+
+
+def _db_marker(color: str) -> QIcon:
+    """A narrow vertical bar in the server's color, shown only while the database row is selected."""
+    shown = QPixmap(16, 16)
+    shown.fill(Qt.GlobalColor.transparent)
+    p = QPainter(shown)
+    p.fillRect(0, 0, 4, 16, QColor(color))
+    p.end()
+    blank = QPixmap(16, 16)
+    blank.fill(Qt.GlobalColor.transparent)
+    icon = QIcon()
+    icon.addPixmap(blank, QIcon.Mode.Normal)
+    icon.addPixmap(shown, QIcon.Mode.Selected)
+    return icon
 
 
 def _swatch(color: str, state: str) -> QIcon:
