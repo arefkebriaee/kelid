@@ -47,6 +47,14 @@ def detect_appimage(env: Mapping[str, str]) -> Path | None:
     return p
 
 
+def detect_deb_install(executable: str) -> bool:
+    """True when Kelid runs from the .deb's folder (/opt/kelid), which only the system package manager may change."""
+    try:
+        return Path(executable).resolve().parent == Path("/opt/kelid")
+    except OSError:
+        return False
+
+
 _LEAKED = ("APPDIR", "APPIMAGE", "ARGV0", "OWD", "QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "_MEIPASS2")
 
 

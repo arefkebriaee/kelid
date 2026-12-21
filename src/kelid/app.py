@@ -19,7 +19,7 @@ from kelid.services.session import Session
 from kelid.services.update_download import HttpsDownloader
 from kelid.services.update_fetcher import HttpsFetcher
 from kelid.services.update_health import UpdateHealth
-from kelid.services.update_install import UpdateInstaller, detect_appimage, start_detached
+from kelid.services.update_install import UpdateInstaller, detect_appimage, detect_deb_install, start_detached
 from kelid.services.update_service import UpdateService
 from kelid.services.update_store import UpdateStore
 from kelid.services.update_verify import PINNED_KEYS, PinnedKeyVerifier
@@ -202,7 +202,8 @@ def main() -> int:
 
     banner = UpdateBannerView()
     bp_update = UpdateBannerPresenter(banner, updates, run_async, lambda url: QDesktopServices.openUrl(QUrl(url)),
-                                      installer=installer, post_ui=lambda fn: scheduler.post_delayed(0, fn), restart=restart)
+                                      installer=installer, post_ui=lambda fn: scheduler.post_delayed(0, fn), restart=restart,
+                                      deb_install=detect_deb_install(sys.executable))
     banner.set_presenter(bp_update)
     window.add_banner(banner)
     bp_update.on_opened()

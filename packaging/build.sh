@@ -10,6 +10,9 @@ APPIMAGETOOL="${APPIMAGETOOL:-$ROOT/../build/tools/appimagetool-x86_64.AppImage}
 OUT="${OUT:-$ROOT/dist}"
 VERSION="$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$ROOT/pyproject.toml" | head -1)"
 ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
+# Debian version: "0.9.1b1" -> "0.9.1~beta1" so a pre-release sorts BEFORE the final release, plus a packaging revision.
+DEBVERSION="$(printf '%s' "$VERSION" | sed -E 's/(a|alpha)([0-9]+)$/~alpha\2/; s/(b|beta)([0-9]+)$/~beta\2/; s/(rc|c)([0-9]+)$/~rc\2/; s/\.?dev([0-9]+)$/~dev\1/')-1"
+DEB_MAINTAINER="${DEB_MAINTAINER:-Kelid maintainers <noreply@users.noreply.github.com>}"
 WORK="$ROOT/build/pkg"
 
 rm -rf "$WORK" "$OUT"; mkdir -p "$WORK" "$OUT"
@@ -63,24 +66,35 @@ ln -s /opt/kelid/kelid "$DEB/usr/bin/kelid"
 cp "$ROOT/packaging/kelid.desktop" "$DEB/usr/share/applications/kelid.desktop"
 cp "$ROOT/src/kelid/ui/assets/kelid.svg" "$DEB/usr/share/icons/hicolor/scalable/apps/kelid.svg"
 cp "$ROOT/LICENSE" "$DEB/usr/share/doc/kelid/copyright"
-SIZE="$(du -sk "$DEB/opt" | cut -f1)"
+# The oldest glibc the bundle can run on: the highest GLIBC_x.y symbol any bundled binary asks for (a package built on a
+# newer system than its users must say so, or apt installs it and it crashes at launch).
+LIBC_MIN="$(find "$DEB/opt" -type f \( -name '*.so*' -o -perm /111 \) -print0 \
+  | xargs -0 -r -n50 sh -c 'for f; do objdump -T "$f" 2>/dev/null; done' _ \
+  | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)"
+[ -n "$LIBC_MIN" ] || { echo "could not determine the glibc baseline" >&2; exit 1; }
+echo "glibc baseline: $LIBC_MIN"
+SIZE="$(du -sk --exclude=DEBIAN "$DEB" | cut -f1)"
 cat > "$DEB/DEBIAN/control" <<CTL
 Package: kelid
-Version: $VERSION
+Version: $DEBVERSION
 Section: database
 Priority: optional
 Architecture: $ARCH
-Maintainer: Kelid maintainers <noreply@users.noreply.github.com>
+Maintainer: $DEB_MAINTAINER
 Installed-Size: $SIZE
-Depends: libc6, libglib2.0-0t64 | libglib2.0-0, libfreetype6, libpng16-16t64 | libpng16-16, libxcb1, libxcb-shm0, libxcb-sync1, libxcb-xfixes0, libxcb-render0, libxcb-util1, libegl1, libgl1, libfontconfig1, libdbus-1-3, libxkbcommon0, libxkbcommon-x11-0, libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xinerama0, libxcb-xkb1
-Recommends: gnome-keyring | kwalletmanager
+Depends: libc6 (>= $LIBC_MIN), libglib2.0-0t64 | libglib2.0-0, libfreetype6, libpng16-16t64 | libpng16-16, libxcb1, libxcb-shm0, libxcb-sync1, libxcb-xfixes0, libxcb-render0, libxcb-util1, libegl1, libgl1, libfontconfig1, libdbus-1-3, libxkbcommon0, libxkbcommon-x11-0, libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xinerama0, libxcb-xkb1
+Recommends: gnome-keyring | kwalletmanager | keepassxc
 Homepage: https://github.com/arefkebriaee/kelid
 Description: Desktop client for Redis and Valkey
- Browse keys, view and edit values, run commands, on many servers at once.
+ Kelid is a desktop client for Redis and Valkey servers.
+ .
+ Browse keys, view and edit values, run commands, and work with many servers
+ at once. Passwords are kept in the system keyring (gnome-keyring, KWallet or
+ another Secret Service provider), never in the profile file.
 CTL
 find "$DEB" -type d -exec chmod 755 {} +
 find "$DEB" -type f ! -perm /111 -exec chmod 644 {} +
-fakeroot dpkg-deb --build --root-owner-group -Zxz "$DEB" "$OUT/kelid_${VERSION}_${ARCH}.deb" >/dev/null
+fakeroot dpkg-deb --build --root-owner-group -Zxz "$DEB" "$OUT/kelid_${DEBVERSION}_${ARCH}.deb" >/dev/null
 
 ( cd "$OUT" && sha256sum * > SHA256SUMS )
 ls -l "$OUT"

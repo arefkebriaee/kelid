@@ -36,9 +36,10 @@ def _mb(n: int) -> str:
 class UpdateBannerPresenter:
     def __init__(self, view: UpdateBannerView, service: UpdateService, run_async: Callable, open_url: Callable[[str], None],
                  installer: InstallerPort | None = None, post_ui: Callable[[Callable[[], None]], None] = lambda fn: fn(),
-                 restart: Callable[[Path], None] = lambda p: None):
+                 restart: Callable[[Path], None] = lambda p: None, deb_install: bool = False):
         self._view, self._service, self._run_async, self._open_url = view, service, run_async, open_url
         self._installer, self._post_ui, self._restart = installer, post_ui, restart
+        self._deb_install = deb_install
         self._info: UpdateInfo | None = None
         self._cancel = threading.Event()
         self._busy = False
@@ -71,7 +72,10 @@ class UpdateBannerPresenter:
             return
         self._info = info
         can = self._installer is not None and self._installer.asset_for(info) is not None
-        self._view.show_banner(f"Kelid {info.version} is available (you have {self._service.current_version}).", info.urgent, can)
+        text = f"Kelid {info.version} is available (you have {self._service.current_version})."
+        if self._deb_install:                                    # a .deb is changed by the package manager, never by Kelid
+            text += " This copy was installed from a .deb: update it with apt, or install the new .deb from the release page."
+        self._view.show_banner(text, info.urgent, can)
 
     def on_release_notes(self) -> None:
         if self._info is not None:

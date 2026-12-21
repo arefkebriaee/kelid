@@ -124,3 +124,19 @@ def test_check_now_reports_each_outcome():
         UpdateDialogPresenter(view, svc, sync, lambda i, m: got.append((i, m))).on_check_now()
         assert svc.checks == [True] and view.busy == [True, False] and text in view.status[-1] and len(svc.recorded) == 1
     assert got == [(INFO, True)]
+
+
+def test_deb_install_banner_points_to_apt_not_to_a_download():
+    view = BannerView()
+    UpdateBannerPresenter(view, Svc(), sync, lambda u: None, deb_install=True).show_available(INFO, manual=True)
+    assert "apt" in view.shown[-1][0]
+    plain = BannerView()
+    UpdateBannerPresenter(plain, Svc(), sync, lambda u: None).show_available(INFO, manual=True)
+    assert "apt" not in plain.shown[-1][0]
+
+
+def test_detect_deb_install_only_matches_the_opt_folder(tmp_path):
+    from kelid.services.update_install import detect_deb_install
+    assert detect_deb_install("/opt/kelid/kelid") is True
+    assert detect_deb_install(str(tmp_path / "python")) is False
+    assert detect_deb_install("/usr/bin/python3") is False
