@@ -79,7 +79,14 @@ jobs:
           test -x /usr/bin/kelid
           test -f /usr/share/applications/kelid.desktop
           kelid --version
-          missing="$(LD_LIBRARY_PATH=/opt/kelid/_internal find /opt/kelid -type f \( -name '*.so*' -o -perm /111 \) -exec ldd {} \; 2>/dev/null | grep 'not found' | sort -u || true)"
+          # Libraries of the console/embedded Qt plugins (eglfs, kms, linuxfb, vnc, vulkan display) are not used on a desktop: skip them.
+          export LD_LIBRARY_PATH=/opt/kelid/_internal
+          missing=""
+          while IFS= read -r f; do
+            m="$(ldd "$f" 2>/dev/null | grep 'not found' || true)"
+            if [ -n "$m" ]; then missing+="$f"$'\n'"$m"$'\n'; fi
+          done < <(find /opt/kelid -type f \( -name '*.so*' -o -perm /111 \) \
+                     ! -iname '*eglfs*' ! -iname '*kms*' ! -iname '*linuxfb*' ! -iname '*qvnc*' ! -iname '*qvkkhr*')
           if [ -n "$missing" ]; then echo "missing libraries:"; echo "$missing"; exit 1; fi
       - name: Start the app (headless) and check it stays up
         run: |

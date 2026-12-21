@@ -82,7 +82,7 @@ Priority: optional
 Architecture: $ARCH
 Maintainer: $DEB_MAINTAINER
 Installed-Size: $SIZE
-Depends: libc6 (>= $LIBC_MIN), libglib2.0-0t64 | libglib2.0-0, libfreetype6, libpng16-16t64 | libpng16-16, libxcb1, libxcb-shm0, libxcb-sync1, libxcb-xfixes0, libxcb-render0, libxcb-util1, libegl1, libgl1, libfontconfig1, libdbus-1-3, libxkbcommon0, libxkbcommon-x11-0, libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xinerama0, libxcb-xkb1
+Depends: libc6 (>= $LIBC_MIN), libglib2.0-0t64 | libglib2.0-0, libfreetype6, libpng16-16t64 | libpng16-16, libxcb1, libxcb-shm0, libxcb-sync1, libxcb-xfixes0, libxcb-render0, libxcb-util1, libegl1, libgl1, libfontconfig1, libdbus-1-3, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-cursor0, libwayland-egl1, libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xinerama0, libxcb-xkb1
 Recommends: gnome-keyring | kwalletmanager | keepassxc
 Homepage: https://github.com/arefkebriaee/kelid
 Description: Desktop client for Redis and Valkey
