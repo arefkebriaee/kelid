@@ -14,6 +14,11 @@ ENV_COLORS = {
     "local": "#4B5262",
     "other": "#4338CA",
 }
+# ten distinguishable server colors (all dark enough for white text); they include every environment color
+SERVER_COLORS = (
+    ("Red", "#B42318"), ("Orange", "#C2410C"), ("Amber", "#8A4B00"), ("Green", "#116B3A"), ("Teal", "#0F766E"),
+    ("Sky", "#0369A1"), ("Indigo", "#4338CA"), ("Violet", "#6D28D9"), ("Pink", "#BE185D"), ("Gray", "#4B5262"),
+)
 RESP_MODES = ("auto", "2", "3")
 
 

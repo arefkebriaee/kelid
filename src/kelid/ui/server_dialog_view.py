@@ -1,19 +1,48 @@
 """Qt view for the Add/Edit server dialog. Only gets/sets widgets and forwards events."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGroupBox,
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGroupBox,
                                QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 from kelid.ui import theme
 from kelid.ui.layout import style_combo
-from kelid.domain.profile import ENV_TAGS, RESP_MODES
+from kelid.domain.profile import ENV_COLORS, ENV_TAGS, RESP_MODES, SERVER_COLORS
 from kelid.ui.server_dialog_presenter import ServerForm
 
 
 def _repolish(w: QWidget) -> None:
     w.style().unpolish(w)
     w.style().polish(w)
+
+
+class _Swatch(QAbstractButton):
+    """A round, self-painted color chip (not a QPushButton, so the theme's button rules do not apply)."""
+
+    def __init__(self, value: str, label: str = "", parent: QWidget | None = None):
+        super().__init__(parent)
+        self._value = value
+        self._label = label
+        self.setCheckable(True)
+
+    def set_value(self, value: str) -> None:
+        self._value = value
+        self.update()
+
+    def sizeHint(self) -> QSize:
+        return QSize(24, 24)
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        ring = QColor("#FFFFFF") if self.isChecked() else QColor(0, 0, 0, 0)
+        p.setPen(QPen(ring, 2))
+        p.setBrush(QColor(self._value))
+        p.drawEllipse(self.rect().adjusted(2, 2, -2, -2))
+        if self._label:
+            p.setPen(QColor("#FFFFFF"))
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self._label)
 
 
 class ServerDialogView(QDialog):
@@ -34,7 +63,24 @@ class ServerDialogView(QDialog):
         self.env = style_combo(QComboBox())
         self.env.addItems(ENV_TAGS)
         self.preview_writes = QCheckBox("Show the command preview before each write")
-        self.color = QLineEdit(placeholderText="#RRGGBB, empty = environment color")
+        self._color = ""                                    # "" = the environment color
+        self.color = QWidget()                              # a row of swatches: Auto + ten colors
+        self._swatches: dict[str, QAbstractButton] = {}
+        color_row = QHBoxLayout(self.color)
+        color_row.setContentsMargins(0, 0, 0, 0)
+        color_row.setSpacing(6)
+        self._auto_btn = QPushButton("Auto", checkable=True)
+        self._auto_btn.setToolTip("Use the environment color")
+        self._auto_btn.clicked.connect(lambda: self._pick_color(""))
+        color_row.addWidget(self._auto_btn)
+        for label, value in SERVER_COLORS:
+            b = _Swatch(value)
+            b.setToolTip(f"{label} {value}")
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _=False, v=value: self._pick_color(v))
+            self._swatches[value] = b
+            color_row.addWidget(b)
+        color_row.addStretch(1)
         self.connect_timeout = QLineEdit()
         self.command_timeout = QLineEdit()
         self.resp = style_combo(QComboBox())
@@ -144,6 +190,9 @@ class ServerDialogView(QDialog):
         root.addLayout(buttons)
         self.resize(theme.MIN_SERVER_DIALOG[0], 780)
 
+        self._pick_color("")
+        self.env.currentTextChanged.connect(self._sync_auto_color)
+
         # events -> presenter (resolved lazily so the presenter can be attached after construction)
         self.url.textChanged.connect(lambda t: self.presenter.on_url_pasted(t))
         self.tls.toggled.connect(lambda c: self.presenter.on_tls_toggled(c))
@@ -152,6 +201,21 @@ class ServerDialogView(QDialog):
         self.save_btn.clicked.connect(lambda: self.presenter.on_save_clicked())
         self.cancel_btn.clicked.connect(lambda: self.presenter.on_cancel_clicked())
         self.rejected.connect(lambda: None)
+
+    def _env_color(self) -> str:
+        return ENV_COLORS.get(self.env.currentText(), ENV_COLORS["other"])
+
+    def _sync_auto_color(self, _env: str = "") -> None:
+        self._pick_color(self._color)               # Auto follows the environment: move the ring
+
+    def _pick_color(self, value: str) -> None:
+        """"" = Auto: the environment's swatch is marked and the profile keeps no color of its own."""
+        self._color = value
+        shown = value or self._env_color()
+        self._auto_btn.setChecked(not value)
+        for v, b in self._swatches.items():
+            b.setChecked(v == shown)
+            b.update()
 
     @staticmethod
     def _spaced(form: QFormLayout) -> None:
@@ -191,7 +255,7 @@ class ServerDialogView(QDialog):
         self.password.setText(f.password)
         self.env.setCurrentText(f.env)
         self.preview_writes.setChecked(f.preview_writes)
-        self.color.setText(f.color)
+        self._pick_color(f.color.upper() if f.color.upper() in self._swatches else f.color)
         self.connect_timeout.setText(f.connect_timeout)
         self.command_timeout.setText(f.command_timeout)
         self.tls.setChecked(f.tls)
@@ -207,7 +271,7 @@ class ServerDialogView(QDialog):
         return ServerForm(
             name=self.name.text(), host=self.host.text(), port=self.port.text(), db=self.db.text(),
             username=self.username.text(), password=self.password.text(), env=self.env.currentText(),
-            preview_writes=self.preview_writes.isChecked(), color=self.color.text(),
+            preview_writes=self.preview_writes.isChecked(), color=self._color,
             connect_timeout=self.connect_timeout.text(), command_timeout=self.command_timeout.text(),
             tls=self.tls.isChecked(), tls_ca_file=self.tls_ca.text(), tls_cert_file=self.tls_cert.text(),
             tls_key_file=self.tls_key.text(), tls_server_name=self.tls_sni.text(),
@@ -227,9 +291,9 @@ class ServerDialogView(QDialog):
     def show_url_error(self, message: str) -> None:
         self.url_error.setText(message)
 
-    def clear_url(self) -> None:
+    def set_url(self, text: str) -> None:
         self.url.blockSignals(True)
-        self.url.clear()
+        self.url.setText(text)
         self.url.blockSignals(False)
 
     def set_tls_fields_enabled(self, enabled: bool) -> None:

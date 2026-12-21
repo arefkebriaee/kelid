@@ -24,7 +24,7 @@ class FakeDialogView:
     def set_password_placeholder(self, t): self.ph = t
     def show_field_errors(self, e): self.errors = e
     def show_url_error(self, m): self.url_error = m
-    def clear_url(self): pass
+    def set_url(self, text): self.url = text
     def set_tls_fields_enabled(self, e): self.tls_enabled = e
     def set_skip_verify_warning_visible(self, v): self.warn = v
     def show_status(self, t, k): self.status.append((t, k))
@@ -51,12 +51,29 @@ def test_url_parse():
         except UrlError: pass
 
 
+def test_url_parse_accepts_jdbc_prefix_and_quotes():
+    r = parse_redis_url("jdbc:redis://172.16.40.102:6379/0")
+    assert (r.host, r.port, r.db, r.tls) == ("172.16.40.102", 6379, 0, False)
+    r = parse_redis_url('  "JDBC:rediss://u:p@h:6380/3"  ')
+    assert (r.host, r.port, r.db, r.username, r.tls) == ("h", 6380, 3, "u", True)
+
+
 def test_paste_url_fills_form(tmp_path):
     p, v, *_ = make(tmp_path)
     p.on_url_pasted("rediss://user:p%40ss@host:6380/2")
     f = v.form
     assert (f.host, f.port, f.db, f.username, f.password, f.tls) == ("host", "6380", "2", "user", "p@ss", True)
     assert v.tls_enabled is True
+
+
+def test_paste_url_stays_visible_with_the_password_masked(tmp_path):
+    p, v, *_ = make(tmp_path)
+    p.on_url_pasted("jdbc:redis://172.16.40.102:6379/0")
+    assert v.url == "redis://172.16.40.102:6379/0"
+    p.on_url_pasted("rediss://user:p%40ss@host:6380/2")
+    assert v.url == "rediss://user:*****@host:6380/2" and "p@ss" not in v.url
+    p.on_url_pasted(v.url)                      # re-reading the masked text keeps the real password
+    assert v.form.password == "p@ss" and v.form.host == "host"
 
 
 def test_save_validates_and_persists(tmp_path):

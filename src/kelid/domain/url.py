@@ -20,12 +20,14 @@ class ParsedUrl:
 
 
 def parse_redis_url(text: str) -> ParsedUrl:
-    text = text.strip()
+    text = text.strip().strip("\"'`<>").strip()
+    if text[:5].lower() == "jdbc:":  # JDBC-style URLs: jdbc:redis://host:6379/0
+        text = text[5:]
     try:
         parts = urlsplit(text)
         scheme = parts.scheme.lower()
         if scheme not in ("redis", "rediss"):
-            raise UrlError("URL must start with redis:// or rediss://")
+            raise UrlError("URL must start with redis://, rediss:// or jdbc:redis://")
         host = parts.hostname or ""
         if not host:
             raise UrlError("URL has no host")

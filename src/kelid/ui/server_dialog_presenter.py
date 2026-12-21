@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from typing import Callable, Protocol
+from urllib.parse import quote
 
 from kelid.domain.profile import ENV_TAGS, RESP_MODES, ConnectionProfile
 from kelid.domain.safety import DEFAULT_DANGEROUS, dangerous_text, effective_dangerous, parse_dangerous
@@ -46,12 +47,24 @@ class ServerDialogView(Protocol):
     def set_password_placeholder(self, text: str) -> None: ...
     def show_field_errors(self, errors: dict[str, str]) -> None: ...
     def show_url_error(self, message: str) -> None: ...
-    def clear_url(self) -> None: ...
+    def set_url(self, text: str) -> None: ...
     def set_tls_fields_enabled(self, enabled: bool) -> None: ...
     def set_skip_verify_warning_visible(self, visible: bool) -> None: ...
     def show_status(self, text: str, kind: str) -> None: ...  # kind: info|ok|error
     def set_busy(self, busy: bool) -> None: ...
     def close_dialog(self, accepted: bool) -> None: ...
+
+
+URL_MASK = "*****"
+
+
+def masked_url(parsed, password: str) -> str:
+    auth = quote(parsed.username, safe="")
+    if password:
+        auth += ":" + URL_MASK
+    scheme = "rediss" if parsed.tls else "redis"
+    host = f"[{parsed.host}]" if ":" in parsed.host else parsed.host
+    return f"{scheme}://{auth + '@' if auth else ''}{host}:{parsed.port}/{parsed.db}"
 
 
 def _num(text: str, name: str, lo: float, hi: float, errors: dict, integer=True):
@@ -157,12 +170,15 @@ class ServerDialogPresenter:
         except UrlError as exc:
             self._view.show_url_error(str(exc))
             return
-        form = replace(self._view.get_form(), host=parsed.host, port=str(parsed.port),
-                       db=str(parsed.db), username=parsed.username, password=parsed.password,
+        current = self._view.get_form()
+        password = current.password if parsed.password == URL_MASK else parsed.password
+        form = replace(current, host=parsed.host, port=str(parsed.port),
+                       db=str(parsed.db), username=parsed.username, password=password,
                        tls=parsed.tls)
         self._view.show_url_error("")
         self._view.set_form(form)
-        self._view.clear_url()
+        # keep the URL visible, but never show the password in it
+        self._view.set_url(masked_url(parsed, form.password))
         self._sync_tls(form)
 
     def on_test_clicked(self) -> None:
