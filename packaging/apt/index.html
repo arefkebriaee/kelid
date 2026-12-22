@@ -5,6 +5,10 @@
 <h1>Kelid apt repository</h1>
 <p>Kelid is a desktop client for Redis and Valkey. This is its signed package repository for Ubuntu and Debian (amd64).</p>
 <h2>Install</h2>
+<pre>curl -fsSLO https://arefkebriaee.github.io/kelid/apt/kelid-apt-source.deb
+sudo apt install ./kelid-apt-source.deb
+sudo apt install kelid</pre>
+<p>The setup package adds the repository and its signing key (fingerprint <code>FD6A 2FE0 9669 203C 4886 118F CF20 5380 51DD 884F</code>). Without it, do the same by hand:</p>
 <pre>sudo install -d -m 0755 /etc/apt/keyrings
 curl -fsSL https://arefkebriaee.github.io/kelid/apt/kelid.asc | sudo tee /etc/apt/keyrings/kelid.asc &gt;/dev/null
 gpg --show-keys --fingerprint /etc/apt/keyrings/kelid.asc    # compare with the fingerprint in the README

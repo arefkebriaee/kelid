@@ -61,7 +61,17 @@ Remove it with `sudo apt remove kelid`. For saved passwords, Kelid needs a keyri
 
 Kelid is still in beta, so the repository only has the `beta` suite for now. The `stable` suite appears with version 1.0.
 
-Copy the whole block below into a terminal and run it once. It downloads the key, checks that its fingerprint is `FD6A 2FE0 9669 203C 4886 118F CF20 5380 51DD 884F`, and stops without changing anything if it differs. Only then does it add the repository and install Kelid.
+Install the setup package once. It adds the repository and its signing key; after that Kelid installs and updates like any other package:
+
+```bash
+curl -fsSLO https://arefkebriaee.github.io/kelid/apt/kelid-apt-source.deb
+sudo apt install ./kelid-apt-source.deb
+sudo apt install kelid
+```
+
+To see the key it installed: `gpg --show-keys --fingerprint /usr/share/keyrings/kelid-archive-keyring.asc`. The fingerprint must be `FD6A 2FE0 9669 203C 4886 118F CF20 5380 51DD 884F`.
+
+**Without the setup package:** copy the whole block below into a terminal and run it once. It downloads the key, checks that its fingerprint is `FD6A 2FE0 9669 203C 4886 118F CF20 5380 51DD 884F`, and stops without changing anything if it differs. Only then does it add the repository and install Kelid.
 
 ```bash
 (

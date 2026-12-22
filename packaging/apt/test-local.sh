@@ -9,7 +9,9 @@ export GNUPGHOME="$T/gnupg"; mkdir -m 700 "$GNUPGHOME"
 gpg --batch --quiet --passphrase '' --quick-generate-key "Kelid test repo <test@example.invalid>" ed25519 sign 1d
 KEYID="$(gpg --batch --list-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')"
 
-"$HERE/build-repo.sh" "$T/site" "$KEYID" "beta=$DEB" "stable=$DEB"
+"$HERE/source-package/build.sh" "$T/src" >/dev/null
+SRC="$(ls "$T"/src/kelid-apt-source_*_all.deb)"
+"$HERE/build-repo.sh" "$T/site" "$KEYID" "beta=$DEB" "stable=$DEB" "beta=$SRC" "stable=$SRC"
 V1="$(gpg --verify "$T/site/dists/beta/InRelease" 2>&1)"; [[ "$V1" == *"Good signature"* ]]
 V2="$(gpg --verify "$T/site/dists/stable/Release.gpg" "$T/site/dists/stable/Release" 2>&1)"; [[ "$V2" == *"Good signature"* ]]
 grep -q '^Valid-Until:' "$T/site/dists/stable/Release"
@@ -31,6 +33,8 @@ APT=(-o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts="$T/apt/etc/sour
 apt-get "${APT[@]}" update
 apt-cache "${APT[@]}" policy kelid | tee "$T/policy"
 POL="$(cat "$T/policy")"; [[ "$POL" == *"Candidate: "* && "$POL" != *"Candidate: (none)"* ]]
+# the setup package is in the repository too, with its Architecture: all
+POL2="$(apt-cache "${APT[@]}" policy kelid-apt-source)"; [[ "$POL2" == *"Candidate: 1.0"* ]]
 
 # a tampered repo must be refused
 sed -i 's/^Version: .*/Version: 9.9/' "$T/site/dists/stable/main/binary-amd64/Packages"

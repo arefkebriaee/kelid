@@ -1,0 +1,11 @@
+#!/bin/sh
+# If the user set the repository up by hand (README, "without the setup package"), the same file already exists and
+# is not owned by any package. Keep that copy aside instead of asking a question or failing.
+# DPKG_ROOT and DPKG_ADMINDIR are set by dpkg when it installs into another root (used by test.sh); on a real system they are empty.
+set -e
+name=/etc/apt/sources.list.d/kelid.sources
+f="${DPKG_ROOT:-}$name"
+if [ "$1" = install ] && [ -e "$f" ] && ! dpkg-query --admindir="${DPKG_ADMINDIR:-/var/lib/dpkg}" -S "$name" >/dev/null 2>&1; then
+    mv "$f" "$f.manual"
+fi
+exit 0

@@ -5,7 +5,7 @@
 #   OUTDIR  the site folder to create (it is emptied first)
 #   KEYID   the GPG signing key (a fingerprint); the key must be in the current GNUPGHOME. If the key has a passphrase,
 #           put it in the APT_SIGNING_PASSPHRASE environment variable.
-#   SUITE=DEB  put this .deb into that suite, e.g. beta=dist/kelid_0.9.1-1_amd64.deb stable=dist/kelid_1.0-1_amd64.deb
+#   SUITE=DEB  (the kelid app .deb or the kelid-apt-source setup .deb) put this .deb into that suite, e.g. beta=dist/kelid_0.9.1-1_amd64.deb stable=dist/kelid_1.0-1_amd64.deb
 #              (a .deb can be listed under several suites; the pool holds one copy)
 # Env: VALID_DAYS (default 30): the Release file expires after this many days, so a frozen mirror stops being trusted.
 #      PUBKEY_ASC: path of the ASCII-armored public key to publish next to the repo (default: exported from GNUPGHOME).
@@ -32,8 +32,11 @@ for pair in "$@"; do
   suite="${pair%%=*}"; deb="${pair#*=}"
   [ -f "$deb" ] || { echo "not a file: $deb" >&2; exit 1; }
   case "$suite" in *[!a-z0-9]*|"") echo "bad suite name: $suite" >&2; exit 1;; esac
-  [ "$(dpkg-deb -f "$deb" Architecture)" = "$ARCH" ] || { echo "$deb is not $ARCH" >&2; exit 1; }
-  [ "$(dpkg-deb -f "$deb" Package)" = "kelid" ] || { echo "$deb is not the kelid package" >&2; exit 1; }
+  # the repository carries the app (amd64) and the setup package (all); nothing else
+  case "$(dpkg-deb -f "$deb" Package):$(dpkg-deb -f "$deb" Architecture)" in
+    kelid:"$ARCH"|kelid-apt-source:all) ;;
+    *) echo "$deb is not a Kelid package for this repository" >&2; exit 1;;
+  esac
   [ -e "$OUT/pool/main/k/kelid/$(basename "$deb")" ] || cp "$deb" "$OUT/pool/main/k/kelid/"
   SUITE_DEBS[$suite]+="pool/main/k/kelid/$(basename "$deb")"$'\n'
 done

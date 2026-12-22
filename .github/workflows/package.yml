@@ -102,6 +102,32 @@ jobs:
           sudo apt-get remove -y kelid
           test ! -e /usr/bin/kelid
 
+  # The setup package (key + source file): build it, install it with dpkg, and check apt can read the live repository with it.
+  source-package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
+        with:
+          persist-credentials: false
+      - name: Test the package in a throwaway root
+        run: packaging/apt/source-package/test.sh
+      - name: Install it for real and let apt read the repository
+        run: |
+          packaging/apt/source-package/build.sh "$RUNNER_TEMP/src"
+          sudo apt-get install -y "$RUNNER_TEMP"/src/kelid-apt-source_*_all.deb
+          test -f /etc/apt/sources.list.d/kelid.sources
+          test -f /usr/share/keyrings/kelid-archive-keyring.asc
+          sudo apt-get update
+          apt-cache policy kelid | tee "$RUNNER_TEMP/policy.txt"
+          grep -q 'arefkebriaee.github.io/kelid/apt' "$RUNNER_TEMP/policy.txt"
+          sudo apt-get remove -y kelid-apt-source
+
   # Put the new .deb next to the release of the tag, if the maintainer already created it. Never replaces an existing file:
   # the AppImage there is covered by the signed update manifest.
   attach:
@@ -127,9 +153,9 @@ jobs:
           fi
 
   apt:
-    needs: [build, install-test]
+    needs: [build, install-test, source-package]
     # run after a good build on a tag, or on the schedule (where the build job is skipped)
-    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') && (needs.install-test.result == 'success' || needs.install-test.result == 'skipped') && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'schedule') }}
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') && (needs.install-test.result == 'success' || needs.install-test.result == 'skipped') && needs.source-package.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'schedule') }}
     runs-on: ubuntu-24.04
     environment: apt-publish
     concurrency:
@@ -180,8 +206,14 @@ jobs:
           for deb in pool-in/kelid_*.deb; do
             for suite in $(packaging/apt/suites-for-deb.sh "$deb"); do pairs+=("$suite=$deb"); done
           done
+          # the setup package goes into every suite that exists, and is also published under a fixed name for the README
+          packaging/apt/source-package/build.sh src-out
+          declare -A suites=()
+          for p in "${pairs[@]}"; do suites[${p%%=*}]=1; done
+          for suite in "${!suites[@]}"; do pairs+=("$suite=$(ls src-out/kelid-apt-source_*_all.deb)"); done
           PUBKEY_ASC=packaging/apt/kelid-apt-public.asc VALID_DAYS=45 \
             packaging/apt/build-repo.sh site/apt "$SUBKEY!" "${pairs[@]}"
+          cp src-out/kelid-apt-source_*_all.deb site/apt/kelid-apt-source.deb
           rm -rf "$GNUPGHOME"
       - name: Check the signatures with the public key only
         run: |
