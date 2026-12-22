@@ -15,5 +15,6 @@ Eclipse Public License 2.0 (EPL-2.0) or the GNU General Public License v2 or lat
 separate Python package inside the application folder, so you can replace it with another version.
 
 - asyncssh: https://asyncssh.readthedocs.io/  (source: https://github.com/ronf/asyncssh)
+- bcrypt (Apache-2.0, reads passphrase-protected OpenSSH keys): https://pypi.org/project/bcrypt/  (source: https://github.com/pyca/bcrypt)
 
 The license text of every bundled Python package is in the `licenses/` folder next to this file.

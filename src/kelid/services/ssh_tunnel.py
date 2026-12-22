@@ -4,12 +4,13 @@ open_tunnel() connects through the hop, checks the host key BEFORE any credentia
 127.0.0.1 (random port) that forwards to the target Redis host as seen from the hop. One private event-loop thread
 per tunnel; close() stops the listener, the SSH connection and the thread and is safe to call again.
 
-Slice 2 scope: one hop, password authentication. Key, agent and the jump chain come in later slices.
+Slice 6 scope: one hop; password, private key (with passphrase) or SSH agent authentication. The jump chain comes later.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import threading
 from dataclasses import dataclass
 from typing import Callable, Sequence
@@ -17,7 +18,7 @@ from typing import Callable, Sequence
 import asyncssh
 
 from kelid.domain.ssh import SshHop
-from kelid.services.ssh_errors import (SshAuthFailed, SshError, SshForwardRefused, SshHostKeyChanged, SshHostKeyRejected,  # noqa: F401  (re-exported)
+from kelid.services.ssh_errors import (SshAgentUnavailable, SshAuthFailed, SshError, SshPassphraseWrong, SshForwardRefused, SshHostKeyChanged, SshHostKeyRejected,  # noqa: F401  (re-exported)
                                        SshTunnelDropped, SshUnreachable)
 
 logging.getLogger("asyncssh").setLevel(logging.WARNING)      # library debug text could carry secrets: never forwarded
@@ -41,6 +42,7 @@ class HostKeyInfo:
 # Return True to trust this key now. Called on the tunnel's loop thread before any credential is sent; it may block
 # (the GUI waits for the user there). No verifier = every host key is refused.
 HostKeyVerifier = Callable[[HostKeyInfo], bool]
+# hop index -> the hop's saved secret: the password for password auth, the key passphrase for key auth
 PasswordProvider = Callable[[int], "str | None"]
 
 
@@ -89,8 +91,9 @@ class _State:
 class SshTunnel:
     host = LOOPBACK
 
-    def __init__(self, loop: asyncio.AbstractEventLoop, thread: threading.Thread, conn, listener, state: _State):
+    def __init__(self, loop: asyncio.AbstractEventLoop, thread: threading.Thread, conn, listener, state: _State, agent=None):
         self._loop, self._thread, self._conn, self._listener, self._state = loop, thread, conn, listener, state
+        self._agent = agent             # the ssh-agent connection that signs for agent auth, closed with the tunnel
         self.port: int = listener.get_port()
         self._closed = False
         self._close_lock = threading.Lock()
@@ -138,6 +141,7 @@ class SshTunnel:
             await asyncio.wait_for(self._listener.wait_closed(), 3)
         except Exception:
             pass
+        _close_agent(self._agent)
 
 
 def _classify(exc: BaseException, hop: SshHop) -> SshError:
@@ -147,7 +151,8 @@ def _classify(exc: BaseException, hop: SshHop) -> SshError:
     if isinstance(exc, asyncssh.HostKeyNotVerifiable):
         return SshHostKeyRejected(f"The host key of {where} was not trusted.")
     if isinstance(exc, asyncssh.PermissionDenied):
-        return SshAuthFailed(f"The SSH server {where} refused the login (wrong user or password).")
+        what = "user or password" if hop.auth == "password" else "user or key"
+        return SshAuthFailed(f"The SSH server {where} refused the login (wrong {what}).")
     if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
         return SshUnreachable(f"Timed out connecting to the SSH server {where}.")
     if isinstance(exc, (OSError, asyncssh.DisconnectError, asyncssh.ConnectionLost)):
@@ -165,29 +170,75 @@ def _algorithms(verifier, hop: SshHop) -> list[str]:
     return allowed or list(HOST_KEY_ALGS)
 
 
+def _close_agent(agent) -> None:
+    if agent is not None:
+        try:
+            agent.close()
+        except Exception:
+            pass
+
+
+async def _auth_options(hop: SshHop, secret: str | None) -> tuple[dict, object]:
+    """Authentication arguments for asyncssh and the agent connection to close later (or None). No ~/.ssh scan, ever."""
+    where = f"{hop.host}:{hop.port}"
+    if hop.auth == "password":
+        if not secret:
+            raise SshAuthFailed(f"No password is saved for the SSH server {where}.")
+        return dict(password=secret, preferred_auth="password", public_key_auth=False, password_auth=True,
+                    client_keys=None), None
+    common = dict(preferred_auth="publickey", public_key_auth=True, password_auth=False)
+    if hop.auth == "key":
+        if not hop.key_path.strip():
+            raise SshAuthFailed(f"No private key file is set for the SSH server {where}.")
+        path = os.path.expanduser(hop.key_path.strip())
+        try:
+            key = await asyncio.get_running_loop().run_in_executor(None, lambda: asyncssh.read_private_key(path, secret or None))
+        except OSError as exc:
+            raise SshAuthFailed(f"The SSH key file could not be read ({exc.strerror or 'error'}): {path}") from None
+        except (asyncssh.KeyImportError, asyncssh.KeyEncryptionError) as exc:
+            if any(w in str(exc).lower() for w in ("passphrase", "decrypt")):
+                raise SshPassphraseWrong("The SSH key needs its passphrase, and the one given (or saved) is wrong or missing.") from None
+            raise SshAuthFailed(f"The file is not a usable SSH private key: {path}") from None
+        return dict(client_keys=[key], **common), None
+    if hop.auth == "agent":
+        sock = os.environ.get("SSH_AUTH_SOCK", "").strip()
+        if not sock:
+            raise SshAgentUnavailable("No SSH agent was found (SSH_AUTH_SOCK is not set). Start one and add a key with ssh-add.")
+        try:
+            agent = await asyncssh.connect_agent(sock)
+        except (OSError, asyncssh.Error):
+            raise SshAgentUnavailable("The SSH agent could not be reached. Check that it is running (SSH_AUTH_SOCK).") from None
+        try:
+            keys = await agent.get_keys()
+        except BaseException:
+            _close_agent(agent)
+            raise SshAgentUnavailable("The SSH agent did not answer.") from None
+        if not keys:
+            _close_agent(agent)
+            raise SshAuthFailed("The SSH agent holds no keys. Add one with ssh-add.")
+        return dict(client_keys=list(keys), **common), agent
+    raise ValueError(f"unknown SSH auth method: {hop.auth!r}")
+
+
 async def _connect(hops: Sequence[SshHop], password_for: PasswordProvider | None, verifier: HostKeyVerifier | None,
                    state: _State, connect_timeout: float):
-    if len(hops) != 1:
-        raise ValueError("this version supports exactly one SSH hop")
+    """Returns (connection, agent connection or None)."""
     hop = hops[0]
-    if hop.auth != "password":
-        raise ValueError("this version supports password authentication only")
     algs = _algorithms(verifier, hop)
     pinned = algs != list(HOST_KEY_ALGS)
-    password = password_for(0) if password_for else None
-    if not password:
-        raise SshAuthFailed(f"No password is saved for the SSH server {hop.host}:{hop.port}.")
+    auth, agent = await _auth_options(hop, password_for(0) if password_for else None)
     try:
-        return await asyncio.wait_for(asyncssh.connect(
+        conn = await asyncio.wait_for(asyncssh.connect(
             hop.host, hop.port, username=hop.user or None,
             client_factory=lambda: _Client(state, 0, verifier),
             known_hosts=(),                      # nothing is pre-trusted: every key goes through the verifier
-            server_host_key_algs=algs,
-            password=password, preferred_auth="password", public_key_auth=False, kbdint_auth=False,
-            client_keys=None, agent_path=None, agent_forwarding=False,   # no ~/.ssh scan, no agent, no forwarding
-            config=None, keepalive_interval=KEEPALIVE_SECONDS, keepalive_count_max=KEEPALIVE_MISSES,
-            login_timeout=connect_timeout), timeout=connect_timeout + 5)
+            server_host_key_algs=algs, kbdint_auth=False,
+            agent_path=None, agent_forwarding=False, config=None,        # no agent forwarding, no ssh_config
+            keepalive_interval=KEEPALIVE_SECONDS, keepalive_count_max=KEEPALIVE_MISSES,
+            login_timeout=connect_timeout, **auth), timeout=connect_timeout + 5)
+        return conn, agent
     except BaseException as exc:
+        _close_agent(agent)
         if state.verifier_error is not None:
             raise state.verifier_error from None
         if pinned and isinstance(exc, asyncssh.KeyExchangeFailed):
@@ -203,24 +254,25 @@ def open_tunnel(hops: Sequence[SshHop], target_host: str, target_port: int, *, p
     """Open the tunnel and return once 127.0.0.1:<port> forwards to target_host:target_port. Raises SshError."""
     if len(hops) != 1:
         raise ValueError("this version supports exactly one SSH hop")
-    if hops[0].auth != "password":
-        raise ValueError("this version supports password authentication only")
+    if hops[0].auth not in ("password", "key", "agent"):
+        raise ValueError(f"unknown SSH auth method: {hops[0].auth!r}")
     loop = asyncio.new_event_loop()
     thread = threading.Thread(target=loop.run_forever, name="kelid-ssh-tunnel", daemon=True)
     thread.start()
     state = _State()
 
     async def start():
-        conn = await _connect(hops, password_for, verifier, state, connect_timeout)
+        conn, agent = await _connect(hops, password_for, verifier, state, connect_timeout)
         try:
             listener = await conn.forward_local_port(LOOPBACK, 0, target_host, target_port)
         except BaseException:
             conn.close()
+            _close_agent(agent)
             raise
-        return conn, listener
+        return conn, listener, agent
 
     try:
-        conn, listener = asyncio.run_coroutine_threadsafe(start(), loop).result()
+        conn, listener, agent = asyncio.run_coroutine_threadsafe(start(), loop).result()
     except BaseException as exc:
         loop.call_soon_threadsafe(loop.stop)
         thread.join(timeout=10)
@@ -229,4 +281,4 @@ def open_tunnel(hops: Sequence[SshHop], target_host: str, target_port: int, *, p
         if isinstance(exc, SshError):
             raise
         raise _classify(exc, hops[0]) from None
-    return SshTunnel(loop, thread, conn, listener, state)
+    return SshTunnel(loop, thread, conn, listener, state, agent)

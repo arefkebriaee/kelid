@@ -23,7 +23,14 @@ class _Server(asyncssh.SSHServer):
         return True
 
     def password_auth_supported(self) -> bool:
-        return True
+        return self._owner.allow_password
+
+    def public_key_auth_supported(self) -> bool:
+        return bool(self._owner.authorized_keys)
+
+    def validate_public_key(self, username: str, key) -> bool:
+        self._owner.key_attempts.append(username)
+        return username == self._owner.user and any(key == k for k in self._owner.authorized_keys)
 
     def validate_password(self, username: str, password: str) -> bool:
         self._owner.login_attempts.append((username, password))
@@ -42,6 +49,9 @@ class SshTestServer:
         self.login_attempts: list[tuple[str, str]] = []
         self.forward_requests: list[tuple[str, int]] = []
         self.refuse_forwarding = False
+        self.allow_password = True
+        self.authorized_keys: list = []          # public keys (asyncssh SSHKey) allowed to log in
+        self.key_attempts: list[str] = []
         self.conns: list = []
         self.host_key = asyncssh.generate_private_key("ssh-ed25519")
         self._want_port = port

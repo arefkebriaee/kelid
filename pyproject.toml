@@ -4,7 +4,7 @@ version = "0.9.2"
 description = "Desktop client for Redis and Valkey"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-dependencies = ["PySide6-Essentials", "redis[hiredis]", "keyring", "cryptography", "asyncssh>=2.25,<3"]
+dependencies = ["PySide6-Essentials", "redis[hiredis]", "keyring", "cryptography", "asyncssh[bcrypt]>=2.25,<3"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "tests"]
