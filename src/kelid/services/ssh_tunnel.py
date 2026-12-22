@@ -4,7 +4,9 @@ open_tunnel() connects through the hop, checks the host key BEFORE any credentia
 127.0.0.1 (random port) that forwards to the target Redis host as seen from the hop. One private event-loop thread
 per tunnel; close() stops the listener, the SSH connection and the thread and is safe to call again.
 
-Slice 6 scope: one hop; password, private key (with passphrase) or SSH agent authentication. The jump chain comes later.
+Each hop authenticates with a password, a private key (with passphrase) or the SSH agent. With several hops the first is
+reached directly and every later one through the one before it (a jump chain, like ssh -J); each hop's host key and
+credentials are checked on their own, and the Redis host is reached from the last hop.
 """
 from __future__ import annotations
 
@@ -17,7 +19,7 @@ from typing import Callable, Sequence
 
 import asyncssh
 
-from kelid.domain.ssh import SshHop
+from kelid.domain.ssh import MAX_HOPS, SSH_AUTHS, SshHop
 from kelid.services.ssh_errors import (SshAgentUnavailable, SshAuthFailed, SshError, SshPassphraseWrong, SshForwardRefused, SshHostKeyChanged, SshHostKeyRejected,  # noqa: F401  (re-exported)
                                        SshTunnelDropped, SshUnreachable)
 
@@ -91,9 +93,10 @@ class _State:
 class SshTunnel:
     host = LOOPBACK
 
-    def __init__(self, loop: asyncio.AbstractEventLoop, thread: threading.Thread, conn, listener, state: _State, agent=None):
-        self._loop, self._thread, self._conn, self._listener, self._state = loop, thread, conn, listener, state
-        self._agent = agent             # the ssh-agent connection that signs for agent auth, closed with the tunnel
+    def __init__(self, loop: asyncio.AbstractEventLoop, thread: threading.Thread, conns: list, listener, state: _State,
+                 agents: list | None = None):
+        self._loop, self._thread, self._conns, self._listener, self._state = loop, thread, conns, listener, state
+        self._agents = agents or []     # ssh-agent connections that sign for agent auth, closed with the tunnel
         self.port: int = listener.get_port()
         self._closed = False
         self._close_lock = threading.Lock()
@@ -129,25 +132,29 @@ class SshTunnel:
             self._loop.close()          # releases the loop's own file descriptors
 
     async def _shutdown(self) -> None:
-        # stop accepting, then close the SSH connection (that ends every forwarded channel and its local socket);
-        # only then wait for the listener: asyncio's wait_closed() waits for open local sockets (Python 3.12)
+        # stop accepting, then close the SSH connections last hop first (that ends every forwarded channel and its local
+        # socket); only then wait for the listener: asyncio's wait_closed() waits for open local sockets (Python 3.12)
         self._listener.close()
-        self._conn.close()
-        try:
-            await asyncio.wait_for(self._conn.wait_closed(), 3)
-        except Exception:
-            self._conn.abort()
+        for conn in reversed(self._conns):
+            conn.close()
+            try:
+                await asyncio.wait_for(conn.wait_closed(), 3)
+            except Exception:
+                conn.abort()
         try:
             await asyncio.wait_for(self._listener.wait_closed(), 3)
         except Exception:
             pass
-        _close_agent(self._agent)
+        for agent in self._agents:
+            _close_agent(agent)
 
 
 def _classify(exc: BaseException, hop: SshHop) -> SshError:
     where = f"{hop.host}:{hop.port}"
     if isinstance(exc, SshError):
         return exc
+    if isinstance(exc, asyncssh.ChannelOpenError):
+        return SshForwardRefused(f"The SSH server {where} could not open the connection to the next server.")
     if isinstance(exc, asyncssh.HostKeyNotVerifiable):
         return SshHostKeyRejected(f"The host key of {where} was not trusted.")
     if isinstance(exc, asyncssh.PermissionDenied):
@@ -222,57 +229,85 @@ async def _auth_options(hop: SshHop, secret: str | None) -> tuple[dict, object]:
 
 async def _connect(hops: Sequence[SshHop], password_for: PasswordProvider | None, verifier: HostKeyVerifier | None,
                    state: _State, connect_timeout: float):
-    """Returns (connection, agent connection or None)."""
-    hop = hops[0]
-    algs = _algorithms(verifier, hop)
-    pinned = algs != list(HOST_KEY_ALGS)
-    auth, agent = await _auth_options(hop, password_for(0) if password_for else None)
+    """Connects the chain. Returns (connections, agent connections), last hop last. Nothing is left open on failure."""
+    conns: list = []
+    agents: list = []
     try:
-        conn = await asyncio.wait_for(asyncssh.connect(
-            hop.host, hop.port, username=hop.user or None,
-            client_factory=lambda: _Client(state, 0, verifier),
-            known_hosts=(),                      # nothing is pre-trusted: every key goes through the verifier
-            server_host_key_algs=algs, kbdint_auth=False,
-            agent_path=None, agent_forwarding=False, config=None,        # no agent forwarding, no ssh_config
-            keepalive_interval=KEEPALIVE_SECONDS, keepalive_count_max=KEEPALIVE_MISSES,
-            login_timeout=connect_timeout, **auth), timeout=connect_timeout + 5)
-        return conn, agent
-    except BaseException as exc:
-        _close_agent(agent)
-        if state.verifier_error is not None:
-            raise state.verifier_error from None
-        if pinned and isinstance(exc, asyncssh.KeyExchangeFailed):
-            # we only offered the key type already trusted for this host and the server would not use it
-            raise SshHostKeyChanged(f"The SSH server {hop.host}:{hop.port} no longer offers the host key type Kelid trusts "
-                                    "for it. If its key was replaced on purpose, remove its line from Kelid's known_hosts "
-                                    "file and connect again.") from None
-        raise _classify(exc, hop) from None
+        for i, hop in enumerate(hops):
+            algs = _algorithms(verifier, hop)
+            pinned = algs != list(HOST_KEY_ALGS)
+            auth, agent = await _auth_options(hop, password_for(i) if password_for else None)
+            if agent is not None:
+                agents.append(agent)
+            try:
+                conns.append(await asyncio.wait_for(asyncssh.connect(
+                    hop.host, hop.port, username=hop.user or None,
+                    tunnel=conns[-1] if conns else None,           # hop i is reached through hop i-1
+                    client_factory=lambda i=i: _Client(state, i, verifier),
+                    known_hosts=(),                  # nothing is pre-trusted: every key goes through the verifier
+                    server_host_key_algs=algs, kbdint_auth=False,
+                    agent_path=None, agent_forwarding=False, config=None,        # no agent forwarding, no ssh_config
+                    keepalive_interval=KEEPALIVE_SECONDS, keepalive_count_max=KEEPALIVE_MISSES,
+                    login_timeout=connect_timeout, **auth), timeout=connect_timeout + 5))
+            except BaseException as exc:
+                if state.verifier_error is not None:
+                    raise state.verifier_error from None
+                if pinned and isinstance(exc, asyncssh.KeyExchangeFailed):
+                    # we only offered the key type already trusted for this host and the server would not use it
+                    raise SshHostKeyChanged(f"The SSH server {hop.host}:{hop.port} no longer offers the host key type Kelid trusts "
+                                            "for it. If its key was replaced on purpose, remove its line from Kelid's known_hosts "
+                                            "file and connect again.") from None
+                if i > 0 and isinstance(exc, asyncssh.ChannelOpenError):
+                    prev = hops[i - 1]
+                    raise SshForwardRefused(f"The SSH server {prev.host}:{prev.port} would not connect on to "
+                                            f"{hop.host}:{hop.port}.") from None
+                raise _classify(exc, hop) from None
+        return conns, agents
+    except BaseException:
+        for c in reversed(conns):
+            c.close()
+        for a in agents:
+            _close_agent(a)
+        raise
+
+
+def check_chain(hops: Sequence[SshHop]) -> None:
+    """ValueError for a chain that cannot be used: empty, too long, an unknown method, or the same server twice (a loop)."""
+    if not 1 <= len(hops) <= MAX_HOPS:
+        raise ValueError(f"an SSH chain needs 1 to {MAX_HOPS} hops")
+    seen = set()
+    for hop in hops:
+        if hop.auth not in SSH_AUTHS:
+            raise ValueError(f"unknown SSH auth method: {hop.auth!r}")
+        where = (hop.host.strip().lower(), hop.port)
+        if where in seen:
+            raise ValueError(f"the SSH chain visits {hop.host}:{hop.port} twice")
+        seen.add(where)
 
 
 def open_tunnel(hops: Sequence[SshHop], target_host: str, target_port: int, *, password_for: PasswordProvider | None = None,
                 verifier: HostKeyVerifier | None = None, connect_timeout: float = 10.0) -> SshTunnel:
     """Open the tunnel and return once 127.0.0.1:<port> forwards to target_host:target_port. Raises SshError."""
-    if len(hops) != 1:
-        raise ValueError("this version supports exactly one SSH hop")
-    if hops[0].auth not in ("password", "key", "agent"):
-        raise ValueError(f"unknown SSH auth method: {hops[0].auth!r}")
+    check_chain(hops)
     loop = asyncio.new_event_loop()
     thread = threading.Thread(target=loop.run_forever, name="kelid-ssh-tunnel", daemon=True)
     thread.start()
     state = _State()
 
     async def start():
-        conn, agent = await _connect(hops, password_for, verifier, state, connect_timeout)
+        conns, agents = await _connect(hops, password_for, verifier, state, connect_timeout)
         try:
-            listener = await conn.forward_local_port(LOOPBACK, 0, target_host, target_port)
+            listener = await conns[-1].forward_local_port(LOOPBACK, 0, target_host, target_port)
         except BaseException:
-            conn.close()
-            _close_agent(agent)
+            for c in reversed(conns):
+                c.close()
+            for a in agents:
+                _close_agent(a)
             raise
-        return conn, listener, agent
+        return conns, listener, agents
 
     try:
-        conn, listener, agent = asyncio.run_coroutine_threadsafe(start(), loop).result()
+        conns, listener, agents = asyncio.run_coroutine_threadsafe(start(), loop).result()
     except BaseException as exc:
         loop.call_soon_threadsafe(loop.stop)
         thread.join(timeout=10)
@@ -281,4 +316,4 @@ def open_tunnel(hops: Sequence[SshHop], target_host: str, target_port: int, *, p
         if isinstance(exc, SshError):
             raise
         raise _classify(exc, hops[0]) from None
-    return SshTunnel(loop, thread, conn, listener, state, agent)
+    return SshTunnel(loop, thread, conns, listener, state, agents)

@@ -14,7 +14,8 @@ TIMEOUT_S = 120.0
 
 def host_key_spec(info: HostKeyInfo, server_name: str, env: str) -> ConfirmSpec:
     kind = info.key_type.removeprefix("ssh-").upper() if info.key_type.startswith("ssh-") else info.key_type
-    body = (f"Kelid has not seen the SSH server {info.host}:{info.port} before, for the server \"{server_name}\" ({env}).\n\n"
+    which = f" (jump server {info.hop + 1} in the chain)" if info.hop > 0 else ""
+    body = (f"Kelid has not seen the SSH server {info.host}:{info.port}{which} before, for the server \"{server_name}\" ({env}).\n\n"
             f"{kind} key fingerprint:\n{info.fingerprint}\n\n"
             "Check it against the fingerprint your administrator gave you (ssh-keygen -lf on the server). "
             "Only trust it if it matches. Nothing, not even your password, has been sent yet.")

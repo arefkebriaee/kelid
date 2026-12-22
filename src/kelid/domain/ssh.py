@@ -49,7 +49,11 @@ def hops_from_list(value: Any) -> list[SshHop]:
         raise ValueError("ssh must be a list of hops")
     if len(value) > MAX_HOPS:
         raise ValueError(f"an SSH chain is limited to {MAX_HOPS} hops")
-    return [SshHop.from_dict(h) for h in value]
+    hops = [SshHop.from_dict(h) for h in value]
+    seen = [(h.host.strip().lower(), h.port) for h in hops]
+    if len(set(seen)) != len(seen):
+        raise ValueError("the SSH chain visits the same server twice")
+    return hops
 
 
 def secret_key(profile_id: str, index: int) -> str:

@@ -41,6 +41,7 @@ def test_old_profiles_without_the_field_load_unchanged():
     [{"host": "b", "user": "u", "port": 70000}],
     [{"host": "b", "user": "u", "port": "22"}],              # not an int
     [{"host": "b", "user": "u"}] * 5,                        # chain longer than the cap (4)
+    [{"host": "b", "user": "u"}, {"host": "B", "user": "v"}],   # the same server twice: a loop
 ])
 def test_a_damaged_ssh_field_is_refused_not_dropped(bad):
     # dropping it would make Kelid connect straight to Redis, around the tunnel the user configured

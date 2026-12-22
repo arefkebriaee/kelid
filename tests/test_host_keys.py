@@ -183,6 +183,12 @@ def test_the_prompt_shows_host_fingerprint_server_name_and_a_safe_default():
     assert spec.ok_label == "Trust and connect" and spec.decision is True and spec.expected is None
 
 
+def test_the_prompt_says_which_jump_server_it_is_about():
+    from dataclasses import replace
+    assert "jump server" not in host_key_spec(INFO, "s", "dev").body
+    assert "jump server 2" in host_key_spec(replace(INFO, hop=1), "s", "dev").body
+
+
 def test_a_prompt_nobody_answers_times_out_as_no():
     never = HostKeyAsker(lambda fn: None, lambda *_: None, "s", "dev", timeout=0.3)
     started = time.time()

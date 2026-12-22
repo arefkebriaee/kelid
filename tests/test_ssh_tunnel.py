@@ -117,7 +117,7 @@ def test_an_unreachable_ssh_server_is_classified(echo):
         open_tunnel([hop], "127.0.0.1", echo.port, password_for=lambda i: "x", verifier=_trust([]), connect_timeout=3)
 
 
-def test_only_one_hop_and_known_auth_methods_are_supported_for_now(ssh, echo):
+def test_a_loop_and_unknown_auth_methods_are_refused(ssh, echo):
     with pytest.raises(ValueError):
         open_tunnel([_hop(ssh), _hop(ssh)], "127.0.0.1", echo.port, password_for=lambda i: "x", verifier=_trust([]))
     with pytest.raises(ValueError):

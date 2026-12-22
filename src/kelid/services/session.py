@@ -759,7 +759,7 @@ class Session:
         opener = self._tunnel_opener
         if opener is None:
             from kelid.services.ssh_tunnel import open_tunnel as opener
-        self.log.marker(f"-- SSH tunnel via {self.profile.ssh[0].host}:{self.profile.ssh[0].port}")
+        self.log.marker("-- SSH tunnel via " + " > ".join(f"{h.host}:{h.port}" for h in self.profile.ssh))
         tunnel = opener(self.profile.ssh, self.profile.host, self.profile.port,
                         password_for=self._ssh_password_provider, verifier=self._host_key_verifier,
                         connect_timeout=self.profile.connect_timeout)
