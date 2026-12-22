@@ -183,7 +183,7 @@ def main() -> int:
                 consoles["view"].raise_()
                 consoles["view"].activateWindow()
                 return
-            cs = ConsoleSession(profile, pw, session.log, audit=audit)
+            cs = ConsoleSession(profile, pw, session.log, audit=audit, endpoint_provider=session.tunnel_endpoint)
             hist = HistoryStore(store.path.parent / "history" / f"{profile.id}.jsonl" if hasattr(store, "path") else None)
             cv = ConsoleView()
             cp = ConsolePresenter(cv, cs, watch, profile, hist, ask_confirm, on_close=lambda: consoles.pop("view", None))

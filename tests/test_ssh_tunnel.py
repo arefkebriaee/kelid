@@ -125,6 +125,7 @@ def test_only_one_hop_and_known_auth_methods_are_supported_for_now(ssh, echo):
 
 
 def test_close_releases_every_thread_socket_and_descriptor(ssh, echo):
+    assert _settles(lambda: _tunnel_threads() == 0)              # threads of earlier tests have ended
     baseline_fds, baseline_threads = _fds(), _tunnel_threads()
     t = open_tunnel([_hop(ssh)], "127.0.0.1", echo.port, password_for=lambda i: ssh.password, verifier=_trust([]))
     port = t.port
@@ -132,7 +133,7 @@ def test_close_releases_every_thread_socket_and_descriptor(ssh, echo):
     t.close()
     t.close()                                           # idempotent
     assert not t.alive and not _listening(port)
-    assert _tunnel_threads() == baseline_threads
+    assert _settles(lambda: _tunnel_threads() == baseline_threads)
     assert _settles(lambda: _fds() <= baseline_fds + 1)
 
 

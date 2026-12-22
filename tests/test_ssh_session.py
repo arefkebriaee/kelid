@@ -167,11 +167,41 @@ def test_test_connection_names_an_ssh_failure_as_ssh(ssh):
     assert _tunnel_threads() == 0
 
 
-def test_the_console_refuses_a_tunnelled_profile_instead_of_going_around_the_tunnel(ssh):
+def test_the_console_without_a_tunnel_refuses_instead_of_going_around_it(ssh):
     c = ConsoleSession(_profile(ssh), lambda: None, CommandLog())
     try:
-        assert "SSH tunnel" in c._ensure()
+        assert "tunnel is not open" in c._ensure()
         assert c._client is None and ssh.forward_requests == []
+    finally:
+        c.close()
+
+
+def test_the_console_shares_the_sessions_tunnel(ssh):
+    s = Session(_profile(ssh), lambda: None, **_kw(ssh))
+    s.connect().result(15)
+    c = ConsoleSession(_profile(ssh), lambda: None, CommandLog(), endpoint_provider=s.tunnel_endpoint)
+    try:
+        assert c.run([b"PING"]).result(15).reply in (b"PONG", "PONG", True)
+        assert len(ssh.forward_requests) >= 2            # browser connection and console connection, ONE ssh login
+        assert len(ssh.login_attempts) == 1
+        assert _tunnel_threads() == 1
+    finally:
+        c.close()
+        s.close()
+    assert _wait(lambda: _tunnel_threads() == 0)
+
+
+def test_closing_the_session_ends_the_consoles_path_too(ssh):
+    s = Session(_profile(ssh), lambda: None, **_kw(ssh))
+    s.connect().result(15)
+    c = ConsoleSession(_profile(ssh), lambda: None, CommandLog(), endpoint_provider=s.tunnel_endpoint)
+    try:
+        assert c.run([b"PING"]).result(15).kind == "reply"
+        s.close()
+        assert _wait(lambda: s.tunnel_endpoint() is None)
+        c._drop()
+        r = c.run([b"PING"]).result(15)
+        assert r.kind == "notsent" or "tunnel is not open" in r.text
     finally:
         c.close()
 

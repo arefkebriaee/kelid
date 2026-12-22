@@ -772,6 +772,12 @@ class Session:
         tunnel.on_closed(lost)
         return tunnel.host, tunnel.port
 
+    def tunnel_endpoint(self) -> tuple[str, int] | None:
+        """127.0.0.1:<port> of the live tunnel, for the console to share, or None (no tunnel, or it is down).
+        The session owns the tunnel: this never extends its life, so closing the session ends the console's path too."""
+        t = self._tunnel
+        return (t.host, t.port) if t is not None and t.alive else None
+
     def _close_tunnel(self) -> None:
         t, self._tunnel = self._tunnel, None
         if t is not None:

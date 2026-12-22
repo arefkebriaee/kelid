@@ -72,9 +72,11 @@ class _Audited:
 
 class ConsoleSession:
     def __init__(self, profile: ConnectionProfile, password_provider: Callable[[], str | None], log,
-                 opener=open_client, audit: AuditSink | None = None):
+                 opener=open_client, audit: AuditSink | None = None,
+                 endpoint_provider: Callable[[], tuple[str, int] | None] | None = None):
         self.profile, self._password, self._log, self._opener = profile, password_provider, log, opener
         self.audit: AuditSink = audit or NullAudit()
+        self._endpoint_provider = endpoint_provider      # the session's tunnel, for a profile with an SSH hop
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"kelid-console-{profile.name[:12]}")
         self._client = None
         self._closed = False
@@ -132,14 +134,20 @@ class ConsoleSession:
         """'' when connected, else why not."""
         if self._client is not None:
             return ""
+        endpoint = None
         if self.profile.ssh:
-            # the console would otherwise dial the Redis host directly, around the tunnel (it shares the tunnel in a later slice)
-            return "Could not connect: the console is not available yet for servers reached through an SSH tunnel."
+            # never dial the Redis host directly, around the tunnel: use the session's tunnel, or do not connect at all
+            endpoint = self._endpoint_provider() if self._endpoint_provider else None
+            if endpoint is None:
+                return ("Could not connect: the SSH tunnel is not open. Reconnect the server in the main window, "
+                        "then run the command again.")
         try:
             pw = self._password()
             self._log.add_secret(pw)
             self._log.marker(f"-- console connection  {self.profile.host}:{self.profile.port}  DB {self.profile.db}")
-            self._client, _proto, _product, _version = self._opener(self.profile, pw, _Observer(self._log))
+            self._client, _proto, _product, _version = (
+                self._opener(self.profile, pw, _Observer(self._log), endpoint=endpoint) if endpoint
+                else self._opener(self.profile, pw, _Observer(self._log)))
         except BaseException as exc:
             self._client = None
             return "Could not connect: " + classify_error(exc)[1]
