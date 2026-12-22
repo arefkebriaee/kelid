@@ -10,4 +10,10 @@ your own build of a compatible Qt or PySide6 version.
 - Qt: https://www.qt.io/  (source: https://download.qt.io/official_releases/qt/)
 - PySide6: https://pypi.org/project/PySide6/  (source: https://code.qt.io/cgit/pyside/pyside-setup.git/)
 
+This package also bundles asyncssh, the SSH library behind SSH tunnels, which is licensed under the
+Eclipse Public License 2.0 (EPL-2.0) or the GNU General Public License v2 or later. Kelid uses it unmodified, as a
+separate Python package inside the application folder, so you can replace it with another version.
+
+- asyncssh: https://asyncssh.readthedocs.io/  (source: https://github.com/ronf/asyncssh)
+
 The license text of every bundled Python package is in the `licenses/` folder next to this file.

@@ -64,16 +64,33 @@ def classify_error(exc: BaseException) -> tuple[str, str]:
     return "error", "Could not connect."
 
 
-def test_connection(p: ConnectionProfile, password: str | None, observer=None) -> TestResult:
+def test_connection(p: ConnectionProfile, password: str | None, observer=None, *, tunnel_opener=None,
+                    ssh_password_provider=None, host_key_verifier=None) -> TestResult:
+    """Open the SSH tunnel first when the profile has one, then Redis through it. Everything is closed afterwards."""
     from kelid.services.client_factory import open_client
 
+    tunnel = None
     try:
-        client, proto, product, version = open_client(p, password, observer)
+        endpoint = None
+        if p.ssh:
+            opener = tunnel_opener
+            if opener is None:
+                from kelid.services.ssh_tunnel import open_tunnel as opener
+            tunnel = opener(p.ssh, p.host, p.port, password_for=ssh_password_provider, verifier=host_key_verifier,
+                            connect_timeout=p.connect_timeout)
+            endpoint = (tunnel.host, tunnel.port)
+        client, proto, product, version = (open_client(p, password, observer, endpoint=endpoint) if endpoint
+                                           else open_client(p, password, observer))
     except Exception as exc:
+        if tunnel is not None:
+            tunnel.close()
         label, message = classify_error(exc)
         return TestResult(False, f"{label[:1].upper()}{label[1:]}: {message}", str(exc))
     try:
         client.close()
     except Exception:
         pass
-    return TestResult(True, f"Connected: {product} {version} (RESP{proto}) in DB {p.db}")
+    if tunnel is not None:
+        tunnel.close()
+    via = " through the SSH tunnel" if tunnel is not None else ""
+    return TestResult(True, f"Connected{via}: {product} {version} (RESP{proto}) in DB {p.db}")

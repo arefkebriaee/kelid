@@ -121,10 +121,18 @@ class SshTunnel:
             self._loop.close()          # releases the loop's own file descriptors
 
     async def _shutdown(self) -> None:
+        # stop accepting, then close the SSH connection (that ends every forwarded channel and its local socket);
+        # only then wait for the listener: asyncio's wait_closed() waits for open local sockets (Python 3.12)
         self._listener.close()
-        await self._listener.wait_closed()
         self._conn.close()
-        await self._conn.wait_closed()
+        try:
+            await asyncio.wait_for(self._conn.wait_closed(), 3)
+        except Exception:
+            self._conn.abort()
+        try:
+            await asyncio.wait_for(self._listener.wait_closed(), 3)
+        except Exception:
+            pass
 
 
 def _classify(exc: BaseException, hop: SshHop) -> SshError:

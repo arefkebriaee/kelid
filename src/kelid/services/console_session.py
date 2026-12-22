@@ -132,6 +132,9 @@ class ConsoleSession:
         """'' when connected, else why not."""
         if self._client is not None:
             return ""
+        if self.profile.ssh:
+            # the console would otherwise dial the Redis host directly, around the tunnel (it shares the tunnel in a later slice)
+            return "Could not connect: the console is not available yet for servers reached through an SSH tunnel."
         try:
             pw = self._password()
             self._log.add_secret(pw)

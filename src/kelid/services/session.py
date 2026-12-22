@@ -96,10 +96,14 @@ class Session:
     def __init__(self, profile: ConnectionProfile, password_provider: Callable[[], str | None],
                  opener=open_client, scheduler: Scheduler | None = None, policy: BackoffPolicy | None = None,
                  clock: Callable[[], float] = time.monotonic, rnd: Callable[[], float] = random.random,
-                 audit: AuditSink | None = None):
+                 audit: AuditSink | None = None, tunnel_opener=None, ssh_password_provider=None, host_key_verifier=None):
         self.profile = profile
         self._password_provider = password_provider
         self._opener = opener
+        self._tunnel_opener = tunnel_opener          # None = the real SSH tunnel, imported when a profile needs one
+        self._ssh_password_provider = ssh_password_provider     # hop index -> password or None
+        self._host_key_verifier = host_key_verifier              # None = every unknown or changed host key is refused
+        self._tunnel = None
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"kelid-{profile.name[:20]}")
         self._client = None
         self._closed = False
@@ -557,7 +561,13 @@ class Session:
         self.log.add_secret(password)
         self._connections += 1
         self.log.marker(f"-- connection #{self._connections}  {self.profile.host}:{self.profile.port}  DB {self.profile.db}")
-        client, proto, product, version = self._opener(self.profile, password, self.log)
+        endpoint = self._open_tunnel() if self.profile.ssh else None
+        try:
+            client, proto, product, version = (self._opener(self.profile, password, self.log, endpoint=endpoint)
+                                               if endpoint else self._opener(self.profile, password, self.log))
+        except BaseException:
+            self._close_tunnel()                 # no tunnel is left open after a failed connect
+            raise
         self._client = client
         keyspace = self._keyspace()
         self.info = SessionInfo(product, version, proto, self.profile.db, int(self._exec("DBSIZE")),
@@ -741,6 +751,32 @@ class Session:
         return ValueData(key, typ, ttl, size, cols, rows[:n], size > n or len(rows) > n,
                          missing=size == 0 and not rows)
 
+    def _open_tunnel(self) -> tuple[str, int]:
+        """Worker thread. Opens the SSH tunnel (one authentication, one host-key check) and watches it for loss."""
+        opener = self._tunnel_opener
+        if opener is None:
+            from kelid.services.ssh_tunnel import open_tunnel as opener
+        self.log.marker(f"-- SSH tunnel via {self.profile.ssh[0].host}:{self.profile.ssh[0].port}")
+        tunnel = opener(self.profile.ssh, self.profile.host, self.profile.port,
+                        password_for=self._ssh_password_provider, verifier=self._host_key_verifier,
+                        connect_timeout=self.profile.connect_timeout)
+        self._tunnel = tunnel
+        epoch = self._epoch + 1                  # the epoch this connection gets once it is up
+
+        def lost() -> None:                      # runs on the tunnel's thread: hop to the worker
+            from kelid.services.ssh_errors import SshTunnelDropped
+            self._submit_raw(self._on_loss, SshTunnelDropped("The SSH connection was lost."), epoch)
+        tunnel.on_closed(lost)
+        return tunnel.host, tunnel.port
+
+    def _close_tunnel(self) -> None:
+        t, self._tunnel = self._tunnel, None
+        if t is not None:
+            try:
+                t.close()
+            except Exception:
+                pass
+
     def _close_client(self) -> None:
         c, self._client = self._client, None
         if c is not None:
@@ -748,3 +784,4 @@ class Session:
                 c.close()
             except Exception:
                 pass
+        self._close_tunnel()

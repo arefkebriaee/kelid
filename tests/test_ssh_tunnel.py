@@ -224,3 +224,16 @@ def test_redis_errors_are_classified_as_before():
 def test_the_tunnel_module_still_exports_its_errors():
     from kelid.services import ssh_tunnel
     assert ssh_tunnel.SshAuthFailed is E.SshAuthFailed and ssh_tunnel.SshError is E.SshError
+
+
+def test_close_works_while_a_client_socket_is_still_open(ssh, echo):
+    # a Redis client that has not closed its socket must not make the tunnel hang on close (asyncio waits for open sockets)
+    t = open_tunnel([_hop(ssh)], "127.0.0.1", echo.port, password_for=lambda i: ssh.password, verifier=_trust([]))
+    c = socket.create_connection(("127.0.0.1", t.port))
+    c.sendall(b"x")
+    c.recv(10)
+    started = time.time()
+    t.close()
+    c.close()
+    assert time.time() - started < 5
+    assert not _listening(t.port)

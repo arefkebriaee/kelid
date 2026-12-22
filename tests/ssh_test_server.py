@@ -75,10 +75,11 @@ class SshTestServer:
             self._thread.join(10)
             self._loop.close()
 
-    def drop_connections(self) -> None:
-        """Simulate the SSH server dying: close the listener and every open connection."""
+    def drop_connections(self, close_listener: bool = True) -> None:
+        """Simulate the SSH server dying: abort every open connection (and, by default, stop accepting new ones)."""
         async def go():
-            self._acceptor.close()
+            if close_listener:
+                self._acceptor.close()
             for conn in list(self.conns):
                 conn.abort()
         asyncio.run_coroutine_threadsafe(go(), self._loop).result(10)

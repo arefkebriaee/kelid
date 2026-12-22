@@ -1,5 +1,8 @@
 # PyInstaller spec (onedir). Run from the repo root: pyinstaller packaging/kelid.spec
+from PyInstaller.utils.hooks import copy_metadata
+
 datas = [("../src/kelid/ui/assets/*.svg", "kelid/ui/assets")]     # icons used by the style sheet and the window
+datas += copy_metadata("asyncssh")          # its licence files are then copied into licenses/ by build.sh
 # keyring discovers its backends by entry point at run time, so import them explicitly
 hidden = ["keyring.backends.SecretService", "keyring.backends.libsecret", "keyring.backends.fail",
           "keyring.backends.null", "secretstorage", "jeepney"]

@@ -26,13 +26,17 @@ def kw_pool(kw: dict) -> dict:
     return out
 
 
-def make_client(p: ConnectionProfile, password: str | None, protocol: int | None, observer=None):
+def make_client(p: ConnectionProfile, password: str | None, protocol: int | None, observer=None,
+                endpoint: tuple[str, int] | None = None):
     import redis
 
     from kelid.services.observed_connection import observe
 
+    # through an SSH tunnel we connect to the tunnel's local port, but TLS must still be checked against the real host name
+    host, port = endpoint or (p.host, p.port)
+    tls_name = p.tls_server_name or (p.host if endpoint else "")
     kw: dict = dict(
-        host=p.host, port=p.port, db=p.db,
+        host=host, port=port, db=p.db,
         username=p.username or None, password=password or None,
         socket_connect_timeout=p.connect_timeout, socket_timeout=p.command_timeout, socket_keepalive=True,
         # no hidden retries: failures surface at once with their classified message
@@ -52,16 +56,16 @@ def make_client(p: ConnectionProfile, password: str | None, protocol: int | None
             kw["ssl_certfile"] = p.tls_cert_file
         if p.tls_key_file:
             kw["ssl_keyfile"] = p.tls_key_file
-    base = (_sni_connection(p.tls_server_name) if p.tls and p.tls_server_name
+    base = (_sni_connection(tls_name) if p.tls and tls_name
             else redis.SSLConnection if p.tls else redis.Connection)
-    if observer is not None or (p.tls and p.tls_server_name):
+    if observer is not None or (p.tls and tls_name):
         if observer is not None:
             base = observe(base, observer, getattr(observer, "guard", None))
         return redis.Redis(connection_pool=redis.ConnectionPool(connection_class=base, **kw_pool(kw)))
     return redis.Redis(**kw)
 
 
-def open_client(p: ConnectionProfile, password: str | None, observer=None):
+def open_client(p: ConnectionProfile, password: str | None, observer=None, endpoint: tuple[str, int] | None = None):
     """Connect, negotiate RESP (auto: 3 then 2) and read the server identity. Read-only: PING + INFO server.
 
     Returns (client, protocol, product, version). Raises the underlying exception on failure.
@@ -73,7 +77,7 @@ def open_client(p: ConnectionProfile, password: str | None, observer=None):
     for proto in order:
         client = None
         try:
-            client = make_client(p, password, proto, observer)
+            client = make_client(p, password, proto, observer, endpoint)
             client.ping()
             info = client.info("server")
             if "valkey_version" in info:
