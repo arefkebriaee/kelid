@@ -83,6 +83,27 @@ sudo apt update && sudo apt install kelid
 
 The key is trusted for this repository only (`Signed-By`), not for the whole system.
 
+Check that the install worked:
+
+```bash
+apt-cache policy kelid    # Installed and Candidate should show the same version, from arefkebriaee.github.io
+kelid --version
+```
+
+To test the repository without installing anything (no root needed), download the package into a throwaway folder with your own apt state:
+
+```bash
+mkdir -p /tmp/kelid-apt/state/lists/partial /tmp/kelid-apt/cache/archives/partial /tmp/kelid-apt/sources.d /tmp/kelid-apt/dl
+cp /etc/apt/sources.list.d/kelid.sources /tmp/kelid-apt/sources.d/
+APT="-o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=/tmp/kelid-apt/sources.d -o Dir::State=/tmp/kelid-apt/state -o Dir::Cache=/tmp/kelid-apt/cache -o Debug::NoLocking=1"
+apt-get $APT update && apt-cache $APT policy kelid
+(cd /tmp/kelid-apt/dl && apt-get $APT download kelid)
+```
+
+A signature error on `update` means the key or repository is wrong: do not install.
+
+The release workflow also installs each new `.deb` on Ubuntu 22.04 and 24.04 and starts it headless before anything is published.
+
 Your servers and settings live in `~/.config/kelid` (or `$XDG_CONFIG_HOME/kelid`), not in the install folder, so installing, updating or removing the app does not touch them.
 
 ## Update
