@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 
 import kelid
 from kelid.domain.profile import ConnectionProfile
+from kelid.domain.ssh import secret_key
 from kelid.services.audit_log import FileAuditSink
 from kelid.services.connection_tester import test_connection
 from kelid.services.host_key_policy import HostKeyPolicy
@@ -80,9 +81,19 @@ def main() -> int:
         """Unknown SSH host keys are put to the user in the confirm dialog; changed keys are refused (FR-CONN-011)."""
         return HostKeyPolicy(known_hosts, HostKeyAsker(lambda fn: scheduler.post_delayed(0, fn), ask_confirm, name, env))
 
+    def ssh_secrets(profile: ConnectionProfile):
+        """hop index -> its saved password or key passphrase. Read on the session thread: the keychain may block."""
+        def get(i: int) -> str | None:
+            if i >= len(profile.ssh) or not profile.ssh[i].has_secret:
+                return None
+            return secrets.get(secret_key(profile.id, i))
+        return get
+
     def open_dialog(profile: ConnectionProfile | None, on_saved) -> None:
         view = ServerDialogView(window)
-        tester = lambda p, pw: test_connection(p, pw, host_key_verifier=host_key_policy(p.name or "new server", p.env))   # noqa: E731
+        def tester(p, pw, ssh_secret=None):
+            return test_connection(p, pw, host_key_verifier=host_key_policy(p.name or "new server", p.env),
+                                   ssh_password_provider=lambda i: ssh_secret if i == 0 else None)
         presenter = ServerDialogPresenter(view, store, secrets, run_async, profile, on_saved, tester=tester)
         view.set_presenter(presenter)
         presenter.on_opened()
@@ -124,7 +135,8 @@ def main() -> int:
         # the password is read inside the session thread: the keychain may block
         pw = (lambda: secrets.get(profile.id)) if profile.has_password else (lambda: None)
         session = Session(profile, pw, scheduler=scheduler, audit=audit,
-                          host_key_verifier=host_key_policy(profile.name, profile.env) if profile.ssh else None)
+                          host_key_verifier=host_key_policy(profile.name, profile.env) if profile.ssh else None,
+                          ssh_password_provider=ssh_secrets(profile))
         view = BrowserView()
         vp = ValuePanelPresenter(view.value_panel, session, watch)
         view.value_panel.set_presenter(vp)

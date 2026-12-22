@@ -50,3 +50,8 @@ def hops_from_list(value: Any) -> list[SshHop]:
     if len(value) > MAX_HOPS:
         raise ValueError(f"an SSH chain is limited to {MAX_HOPS} hops")
     return [SshHop.from_dict(h) for h in value]
+
+
+def secret_key(profile_id: str, index: int) -> str:
+    """Keyring entry of a hop's secret: its password (password auth) or its key passphrase (key auth)."""
+    return f"{profile_id}:ssh:{index}"

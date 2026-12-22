@@ -1,6 +1,8 @@
 """Qt view for the Add/Edit server dialog. Only gets/sets widgets and forwards events."""
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGroupBox,
@@ -10,6 +12,8 @@ from kelid.ui import theme
 from kelid.ui.layout import style_combo
 from kelid.domain.profile import ENV_COLORS, ENV_TAGS, RESP_MODES, SERVER_COLORS
 from kelid.ui.server_dialog_presenter import ServerForm
+
+SSH_AUTH_LABELS = (("Private key", "key"), ("SSH agent", "agent"), ("Password", "password"))
 
 
 def _repolish(w: QWidget) -> None:
@@ -101,11 +105,28 @@ class ServerDialogView(QDialog):
         self.tls_skip = QCheckBox("Skip certificate verification (insecure)")
         self.skip_warning = QLabel("Verification is off: the server identity is not checked.", objectName="warn")
 
+        self.ssh = QCheckBox("Connect through an SSH server")
+        self.ssh_host = QLineEdit(placeholderText="SSH server, for example bastion.example.com")
+        self.ssh_port = QLineEdit(objectName="shortEdit")
+        self.ssh_user = QLineEdit(placeholderText="SSH user")
+        self.ssh_auth = style_combo(QComboBox())
+        for label, value in SSH_AUTH_LABELS:
+            self.ssh_auth.addItem(label, value)
+        self.ssh_key = QLineEdit(placeholderText="Private key file, for example ~/.ssh/id_ed25519")
+        self.ssh_secret = QLineEdit(echoMode=QLineEdit.EchoMode.Password)
+        self.ssh_secret_label = QLabel("Password")
+        self.ssh_hint = QLabel("The Redis host and port above are the address as the SSH server sees it. "
+                               "Kelid asks you to trust the SSH server's key the first time, and refuses a changed key.",
+                               wordWrap=True, objectName="muted")
+
         self._fields = {
             "name": self.name, "host": self.host, "port": self.port, "db": self.db,
             "connect_timeout": self.connect_timeout, "command_timeout": self.command_timeout,
             "color": self.color, "tls_cert_file": self.tls_cert, "dangerous": self.dangerous,
+            "ssh_host": self.ssh_host, "ssh_port": self.ssh_port, "ssh_user": self.ssh_user, "ssh_key_path": self.ssh_key,
         }
+        self._ssh_widgets: list[QWidget] = [self.ssh_host, self.ssh_port, self.ssh_user, self.ssh_auth, self.ssh_key,
+                                            self.ssh_secret]
         self._tls_widgets: list[QWidget] = [self.tls_ca, self.tls_cert, self.tls_key, self.tls_sni, self.tls_skip]
 
         main = QFormLayout()
@@ -126,6 +147,24 @@ class ServerDialogView(QDialog):
         main.addRow("Environment", self.env)
         main.addRow("", self.preview_writes)
         main.addRow("Color", self.color)
+
+        ssh_box = QGroupBox("SSH tunnel")
+        ssh_form = QFormLayout(ssh_box)
+        self._spaced(ssh_form)
+        ssh_form.addRow(self.ssh)
+        ssh_host_row = QHBoxLayout()
+        ssh_host_row.setSpacing(theme.GAP_S)
+        ssh_host_row.addWidget(self.ssh_host, 3)
+        ssh_host_row.addWidget(QLabel("Port"))
+        ssh_host_row.addWidget(self.ssh_port, 1)
+        ssh_form.addRow("SSH server", ssh_host_row)
+        ssh_form.addRow("User", self.ssh_user)
+        ssh_form.addRow("Login with", self.ssh_auth)
+        self.ssh_key_label = QLabel("Key file")
+        self.ssh_key_row = self._with_browse(self.ssh_key, self._ssh_widgets)
+        ssh_form.addRow(self.ssh_key_label, self.ssh_key_row)
+        ssh_form.addRow(self.ssh_secret_label, self.ssh_secret)
+        ssh_form.addRow(self.ssh_hint)
 
         tls_box = QGroupBox("TLS")
         tls_form = QFormLayout(tls_box)
@@ -172,6 +211,7 @@ class ServerDialogView(QDialog):
         form.setContentsMargins(0, 0, theme.GAP_M, 0)
         form.setSpacing(theme.GAP_L)
         form.addLayout(main)
+        form.addWidget(ssh_box)
         form.addWidget(tls_box)
         form.addWidget(safe_box)
         form.addWidget(adv)
@@ -197,6 +237,8 @@ class ServerDialogView(QDialog):
         # events -> presenter (resolved lazily so the presenter can be attached after construction)
         self.url.textChanged.connect(lambda t: self.presenter.on_url_pasted(t))
         self.tls.toggled.connect(lambda c: self.presenter.on_tls_toggled(c))
+        self.ssh.toggled.connect(lambda c: self.presenter.on_ssh_toggled(c))
+        self.ssh_auth.currentIndexChanged.connect(lambda _i: self.presenter.on_ssh_auth_changed(self.ssh_auth.currentData()))
         self.tls_skip.toggled.connect(lambda c: self.presenter.on_skip_verify_toggled(c))
         self.test_btn.clicked.connect(lambda: self.presenter.on_test_clicked())
         self.save_btn.clicked.connect(lambda: self.presenter.on_save_clicked())
@@ -226,20 +268,20 @@ class ServerDialogView(QDialog):
     def set_presenter(self, presenter) -> None:
         self.presenter = presenter
 
-    def _with_browse(self, edit: QLineEdit) -> QWidget:
+    def _with_browse(self, edit: QLineEdit, group: list | None = None) -> QWidget:
         btn = QPushButton("Browse…")
-        btn.clicked.connect(lambda: self._browse(edit))
+        btn.clicked.connect(lambda: self._browse(edit, start=str(Path.home() / ".ssh") if edit is self.ssh_key else ""))
         w = QWidget()
         lay = QHBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(theme.GAP_S)
         lay.addWidget(edit, 1)
         lay.addWidget(btn)
-        self._tls_widgets.append(btn)
+        (self._tls_widgets if group is None else group).append(btn)
         return w
 
-    def _browse(self, edit: QLineEdit) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Choose file")
+    def _browse(self, edit: QLineEdit, start: str = "") -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Choose file", start)     # ~/.ssh is a dot folder: start in it for keys
         if path:
             edit.setText(path)
 
@@ -267,6 +309,13 @@ class ServerDialogView(QDialog):
         self.tls_skip.setChecked(f.tls_skip_verify)
         self.resp.setCurrentText(f.resp)
         self.dangerous.setPlainText(f.dangerous)
+        self.ssh.setChecked(f.ssh)
+        self.ssh_host.setText(f.ssh_host)
+        self.ssh_port.setText(f.ssh_port)
+        self.ssh_user.setText(f.ssh_user)
+        self.ssh_auth.setCurrentIndex(max(0, self.ssh_auth.findData(f.ssh_auth)))
+        self.ssh_key.setText(f.ssh_key_path)
+        self.ssh_secret.setText(f.ssh_secret)
 
     def get_form(self) -> ServerForm:
         return ServerForm(
@@ -278,6 +327,9 @@ class ServerDialogView(QDialog):
             tls_key_file=self.tls_key.text(), tls_server_name=self.tls_sni.text(),
             tls_skip_verify=self.tls_skip.isChecked(), resp=self.resp.currentText(),
             dangerous=self.dangerous.toPlainText(),
+            ssh=self.ssh.isChecked(), ssh_host=self.ssh_host.text(), ssh_port=self.ssh_port.text(),
+            ssh_user=self.ssh_user.text(), ssh_auth=self.ssh_auth.currentData() or "key",
+            ssh_key_path=self.ssh_key.text(), ssh_secret=self.ssh_secret.text(),
         )
 
     def set_password_placeholder(self, text: str) -> None:
@@ -303,6 +355,24 @@ class ServerDialogView(QDialog):
 
     def set_skip_verify_warning_visible(self, visible: bool) -> None:
         self.skip_warning.setVisible(visible)
+
+    def set_ssh_fields_enabled(self, enabled: bool) -> None:
+        for w in self._ssh_widgets:
+            w.setEnabled(enabled)
+
+    def set_ssh_auth_fields(self, auth: str) -> None:
+        self.ssh_key_label.setVisible(auth == "key")
+        self.ssh_key_row.setVisible(auth == "key")
+        self.ssh_secret_label.setVisible(auth != "agent")
+        self.ssh_secret.setVisible(auth != "agent")
+        self.ssh_secret_label.setText("Key passphrase" if auth == "key" else "Password")
+        if auth == "key":
+            self.ssh_secret.setToolTip("Only needed if the key file is protected by a passphrase. Saved in the keychain, never in a file.")
+        elif auth == "password":
+            self.ssh_secret.setToolTip("Saved in the keychain, never in a file. A key or the SSH agent is safer.")
+
+    def set_ssh_secret_placeholder(self, text: str) -> None:
+        self.ssh_secret.setPlaceholderText(text)
 
     def show_status(self, text: str, kind: str) -> None:
         self.status.setObjectName({"ok": "ok", "error": "error"}.get(kind, "muted"))

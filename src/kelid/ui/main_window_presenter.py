@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Callable, Protocol
 
 from kelid.domain.profile import ConnectionProfile
+from kelid.domain.ssh import secret_key
 from kelid.services.profile_store import ProfileStore
 from kelid.services.secret_store import SecretStore, SecretStoreError
 from kelid.ui.browser_presenter import BrowserEvents, BrowserPresenter
@@ -167,6 +168,9 @@ class MainWindowPresenter:
         self._close(p.id)
         try:
             self._secrets.delete(p.id)
+            for i, hop in enumerate(p.ssh):
+                if hop.has_secret:
+                    self._secrets.delete(secret_key(p.id, i))
         except SecretStoreError as exc:
             self._view.show_message(str(exc))
         self._store.remove(p.id)

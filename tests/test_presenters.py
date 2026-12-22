@@ -27,6 +27,9 @@ class FakeDialogView:
     def set_url(self, text): self.url = text
     def set_tls_fields_enabled(self, e): self.tls_enabled = e
     def set_skip_verify_warning_visible(self, v): self.warn = v
+    def set_ssh_fields_enabled(self, e): self.ssh_enabled = e
+    def set_ssh_auth_fields(self, a): self.ssh_auth = a
+    def set_ssh_secret_placeholder(self, t): self.ssh_ph = t
     def show_status(self, t, k): self.status.append((t, k))
     def set_busy(self, b): self.busy.append(b)
     def close_dialog(self, a): self.closed = a
@@ -39,7 +42,7 @@ def make(tmp_path, view=None, profile=None, tester=None):
     store = ProfileStore(tmp_path / "p.json"); sec = FakeSecrets(); saved = []
     view = view or FakeDialogView()
     p = ServerDialogPresenter(view, store, sec, sync_run, profile, saved.append,
-                              tester or (lambda pr, pw: TestResult(True, "ok")))
+                              tester or (lambda pr, pw, ssh=None: TestResult(True, "ok")))
     return p, view, store, sec, saved
 
 
@@ -104,7 +107,7 @@ def test_edit_keeps_password_when_empty(tmp_path):
 def test_test_connection_uses_form_and_stored_password(tmp_path):
     seen = []
     prof = ConnectionProfile(name="a", has_password=True)
-    p, v, store, sec, _ = make(tmp_path, profile=prof, tester=lambda pr, pw: (seen.append(pw), TestResult(False, "bad", "WRONGPASS"))[1])
+    p, v, store, sec, _ = make(tmp_path, profile=prof, tester=lambda pr, pw, ssh=None: (seen.append(pw), TestResult(False, "bad", "WRONGPASS"))[1])
     sec.d[prof.id] = "old"; p.on_opened(); v.form.name = "a"
     p.on_test_clicked()
     assert seen == ["old"] and v.busy == [True, False] and v.status[-1][1] == "error"
