@@ -61,16 +61,22 @@ Remove it with `sudo apt remove kelid`. For saved passwords, Kelid needs a keyri
 
 Kelid is still in beta, so the repository only has the `beta` suite for now. The `stable` suite appears with version 1.0.
 
+Copy the whole block below into a terminal and run it once. It downloads the key, checks that its fingerprint is `FD6A 2FE0 9669 203C 4886 118F CF20 5380 51DD 884F`, and stops without changing anything if it differs. Only then does it add the repository and install Kelid.
+
 ```bash
+(
+set -e
+KEY=$(mktemp)
+curl -fsSL https://arefkebriaee.github.io/kelid/apt/kelid.asc -o "$KEY"
+FPR=$(gpg --show-keys --with-colons "$KEY" | awk -F: '/^fpr/{print $10; exit}')
+if [ "$FPR" != "FD6A2FE09669203C4886118FCF20538051DD884F" ]; then
+  echo "Key fingerprint does not match ($FPR). Nothing was installed." >&2
+  exit 1
+fi
 sudo install -d -m 0755 /etc/apt/keyrings
-curl -fsSL https://arefkebriaee.github.io/kelid/apt/kelid.asc | sudo tee /etc/apt/keyrings/kelid.asc >/dev/null
-gpg --show-keys --fingerprint /etc/apt/keyrings/kelid.asc
-```
-
-The fingerprint must be `FD6A 2FE0 9669 203C 4886 118F CF20 5380 51DD 884F`. If it differs, stop and do not continue. Then add the source and install:
-
-```bash
-sudo tee /etc/apt/sources.list.d/kelid.sources <<'EOF'
+sudo install -m 0644 "$KEY" /etc/apt/keyrings/kelid.asc
+rm -f "$KEY"
+sudo tee /etc/apt/sources.list.d/kelid.sources >/dev/null <<'EOF'
 Types: deb
 URIs: https://arefkebriaee.github.io/kelid/apt
 Suites: beta
@@ -78,10 +84,12 @@ Components: main
 Architectures: amd64
 Signed-By: /etc/apt/keyrings/kelid.asc
 EOF
-sudo apt update && sudo apt install kelid
+sudo apt update
+sudo apt install kelid
+)
 ```
 
-The key is trusted for this repository only (`Signed-By`), not for the whole system.
+After this one-time setup, `sudo apt install kelid` and `sudo apt upgrade` are all you need. The key is trusted for this repository only (`Signed-By`), not for the whole system.
 
 Check that the install worked:
 
