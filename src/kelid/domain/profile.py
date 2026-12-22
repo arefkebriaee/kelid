@@ -5,6 +5,8 @@ import uuid
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
+from kelid.domain.ssh import SshHop, hops_from_list
+
 ENV_TAGS = ("prod", "stage", "dev", "local", "other")
 # design-system env colors (03-design-system.md): prod red, stage amber, dev green
 ENV_COLORS = {
@@ -44,6 +46,7 @@ class ConnectionProfile:
     resp: str = "auto"
     has_password: bool = False
     hidden_dbs: list[int] = field(default_factory=list)   # databases the user chose to hide in the sidebar (a deny-list)
+    ssh: list[SshHop] = field(default_factory=list)       # SSH tunnel hops in connection order; empty = connect directly (ADR-0028)
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
     def __post_init__(self) -> None:
@@ -59,4 +62,6 @@ class ConnectionProfile:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "ConnectionProfile":
         known = {f.name for f in fields(cls)}
-        return cls(**{k: v for k, v in data.items() if k in known})
+        values = {k: v for k, v in data.items() if k in known}
+        values["ssh"] = hops_from_list(values.get("ssh"))      # raises on damage: never silently drop a tunnel
+        return cls(**values)

@@ -14,6 +14,13 @@ def default_path() -> Path:
     return Path(base) / "kelid" / "profiles.json"
 
 
+SUPPORTED_VERSION = 2      # 1 = no SSH hops anywhere; 2 = at least one profile has hops (ADR-0028)
+
+
+class ProfileStoreError(OSError):      # an OSError, so the existing "could not read or save" paths show the message
+    """The profile file cannot be read safely."""
+
+
 class ProfileStore:
     def __init__(self, path: Path | None = None):
         self.path = path or default_path()
@@ -22,11 +29,16 @@ class ProfileStore:
         if not self.path.exists():
             return []
         data = json.loads(self.path.read_text(encoding="utf-8"))
+        version = data.get("version", 1)
+        if not isinstance(version, int) or version > SUPPORTED_VERSION:
+            # a newer Kelid wrote this file: reading it could drop settings such as an SSH tunnel and connect around it
+            raise ProfileStoreError(f"{self.path} was written by a newer Kelid (file version {version}). Update Kelid to open it.")
         return [ConnectionProfile.from_dict(d) for d in data.get("profiles", [])]
 
     def save_all(self, profiles: list[ConnectionProfile]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"version": 1, "profiles": [p.to_dict() for p in profiles]}
+        version = 2 if any(p.ssh for p in profiles) else 1
+        payload = {"version": version, "profiles": [p.to_dict() for p in profiles]}
         fd, tmp = tempfile.mkstemp(dir=self.path.parent, suffix=".tmp")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
