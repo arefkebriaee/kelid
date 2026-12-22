@@ -159,7 +159,8 @@ class ServerDialogPresenter:
     def __init__(self, view: ServerDialogView, store: ProfileStore, secrets: SecretStore,
                  run_async: RunAsync, profile: ConnectionProfile | None = None,
                  on_saved: Callable[[ConnectionProfile], None] | None = None,
-                 tester: Callable[..., TestResult] = test_connection):     # tester(profile, password, ssh_secret)
+                 tester: Callable[..., TestResult] = test_connection,     # tester(profile, password, ssh_secret)
+                 forget_host_keys: Callable[[str, int], int] | None = None):       # (host, port) -> keys removed
         self._view = view
         self._store = store
         self._secrets = secrets
@@ -167,6 +168,7 @@ class ServerDialogPresenter:
         self._editing = profile
         self._on_saved = on_saved
         self._tester = tester
+        self._forget = forget_host_keys
         self._busy = False
 
     # ---- events from the view -------------------------------------------------
@@ -186,6 +188,31 @@ class ServerDialogPresenter:
 
     def on_tls_toggled(self, enabled: bool) -> None:
         self._sync_tls(replace(self._view.get_form(), tls=enabled))
+
+    def on_forget_host_keys_clicked(self) -> None:
+        """Drop the trusted keys of this server's SSH hosts, so Kelid asks again (a server was rebuilt, its key replaced)."""
+        v = self._view
+        form = v.get_form()
+        hosts: list[tuple[str, int]] = []
+        try:
+            if form.ssh_host.strip():
+                hosts.append((form.ssh_host.strip(), int(form.ssh_port)))
+        except ValueError:
+            v.show_status("Enter a valid SSH port first.", "error")
+            return
+        if self._editing is not None:
+            hosts += [(h.host, h.port) for h in self._editing.ssh[1:]]       # the hops the form does not edit
+        if not hosts or self._forget is None:
+            v.show_status("There is no SSH server to forget.", "info")
+            return
+        try:
+            removed = sum(self._forget(h, p) for h, p in hosts)
+        except OSError as exc:
+            v.show_status(f"Could not update the trusted host keys file: {exc}", "error")
+            return
+        names = ", ".join(f"{h}:{p}" for h, p in hosts)
+        v.show_status(f"Forgot {removed} trusted key(s) for {names}. Kelid asks again the next time it connects."
+                      if removed else f"No trusted key was saved for {names}.", "ok" if removed else "info")
 
     def on_ssh_toggled(self, enabled: bool) -> None:
         self._sync_ssh(replace(self._view.get_form(), ssh=enabled))

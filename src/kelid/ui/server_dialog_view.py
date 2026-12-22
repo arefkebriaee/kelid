@@ -115,6 +115,9 @@ class ServerDialogView(QDialog):
         self.ssh_key = QLineEdit(placeholderText="Private key file, for example ~/.ssh/id_ed25519")
         self.ssh_secret = QLineEdit(echoMode=QLineEdit.EchoMode.Password)
         self.ssh_secret_label = QLabel("Password")
+        self.ssh_forget = QPushButton("Forget host key")
+        self.ssh_forget.setToolTip("Remove the trusted key of this SSH server, so Kelid asks again. "
+                                   "Use it after the server was rebuilt or its key was replaced on purpose.")
         self.ssh_hint = QLabel("The Redis host and port above are the address as the SSH server sees it. "
                                "Kelid asks you to trust the SSH server's key the first time, and refuses a changed key.",
                                wordWrap=True, objectName="muted")
@@ -126,7 +129,7 @@ class ServerDialogView(QDialog):
             "ssh_host": self.ssh_host, "ssh_port": self.ssh_port, "ssh_user": self.ssh_user, "ssh_key_path": self.ssh_key,
         }
         self._ssh_widgets: list[QWidget] = [self.ssh_host, self.ssh_port, self.ssh_user, self.ssh_auth, self.ssh_key,
-                                            self.ssh_secret]
+                                            self.ssh_secret, self.ssh_forget]
         self._tls_widgets: list[QWidget] = [self.tls_ca, self.tls_cert, self.tls_key, self.tls_sni, self.tls_skip]
 
         main = QFormLayout()
@@ -165,6 +168,7 @@ class ServerDialogView(QDialog):
         ssh_form.addRow(self.ssh_key_label, self.ssh_key_row)
         ssh_form.addRow(self.ssh_secret_label, self.ssh_secret)
         ssh_form.addRow(self.ssh_hint)
+        ssh_form.addRow(self.ssh_forget)
 
         tls_box = QGroupBox("TLS")
         tls_form = QFormLayout(tls_box)
@@ -237,6 +241,7 @@ class ServerDialogView(QDialog):
         # events -> presenter (resolved lazily so the presenter can be attached after construction)
         self.url.textChanged.connect(lambda t: self.presenter.on_url_pasted(t))
         self.tls.toggled.connect(lambda c: self.presenter.on_tls_toggled(c))
+        self.ssh_forget.clicked.connect(lambda: self.presenter.on_forget_host_keys_clicked())
         self.ssh.toggled.connect(lambda c: self.presenter.on_ssh_toggled(c))
         self.ssh_auth.currentIndexChanged.connect(lambda _i: self.presenter.on_ssh_auth_changed(self.ssh_auth.currentData()))
         self.tls_skip.toggled.connect(lambda c: self.presenter.on_skip_verify_toggled(c))

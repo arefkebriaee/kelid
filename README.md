@@ -17,6 +17,7 @@ Kelid is an independent project. It is not affiliated with Redis Ltd. or the Val
 - Delete many keys at once by a glob pattern: Kelid lists the matches first and deletes only after you confirm.
 - Run any command in a console that has its own connection and is separate from the browser. It formats replies like `redis-cli`, keeps a masked history per server and asks before dangerous commands.
 - Reconnects automatically with backoff when the server goes away.
+- Reach a server through an SSH tunnel (in the development version, not in 0.9.x): log in with a key file and passphrase, the SSH agent or a password, through up to four jump servers. Kelid asks you to trust each SSH server's key the first time, refuses a changed key, keeps its own `known_hosts` file and never reads `~/.ssh`. Passphrases and passwords are kept only in the keyring. The console shares the tunnel.
 - Shows a command log of every command Kelid sends, and keeps a local audit log of writes.
 - Can tell you when a newer version exists, if you turn that on, and update an AppImage install in place (see [Update](#update)).
 - Press F1 in the app for the user guide.
@@ -163,7 +164,7 @@ python -m kelid
 
 ## Not done yet
 
-Package signing, in-app update installation, SSH tunnels and other platforms (macOS, Windows, Android, iOS). See [CONTRIBUTING.md](CONTRIBUTING.md) if you want to help.
+Package signing, in-app update installation, a way to build a jump chain in the server dialog (the engine supports it, the dialog edits one SSH server), and other platforms (macOS, Windows, Android, iOS). See [CONTRIBUTING.md](CONTRIBUTING.md) if you want to help.
 
 ## License
 

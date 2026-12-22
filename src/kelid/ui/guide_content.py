@@ -31,6 +31,14 @@ password box keeps the saved password.</li>
 server's panel, so you always know which kind of server you are looking at. <b>Color</b> overrides it.</li>
 <li><b>TLS</b>: turn on for <code>rediss://</code> servers. Optional CA file, client certificate and key, and a server
 name (SNI). <b>Skip certificate verification</b> is insecure: Kelid shows a warning bar on that server's panel.</li>
+<li><b>SSH tunnel</b>: for a Redis server you can only reach through an SSH server. Turn it on, enter the SSH server,
+user and how to log in: <i>Private key</i> (a key file, plus its passphrase if it has one), <i>SSH agent</i> (uses the key
+loaded in your running ssh-agent) or <i>Password</i>. The Host and Port above are the Redis address <i>as the SSH server
+sees it</i>, for example <code>127.0.0.1</code> or an internal name. The first time, Kelid shows the SSH server's key
+fingerprint and asks whether to trust it; check it against the one your administrator gave you. If the key later
+changes, Kelid refuses to connect and tells you. If that was on purpose (the server was rebuilt), use <b>Forget host key</b>
+and connect again. A key passphrase or password is saved only in your keyring. Kelid never reads your <code>~/.ssh</code>
+folder by itself and never forwards your agent.</li>
 <li><b>Advanced</b>: connect and command timeouts, and the protocol (RESP). Leave it on <i>auto</i> unless a proxy needs RESP2.</li>
 </ul>
 <h3>Test before you save</h3>
@@ -151,6 +159,9 @@ Use <i>prod</i> for production servers, so they always stand out.</li>
 <tr><td><b>DNS failure</b></td><td>The host name cannot be resolved. Check spelling, VPN and network.</td></tr>
 <tr><td><b>Timed out</b></td><td>A firewall may be dropping packets, or the server is overloaded. Raise the connect timeout under Advanced if the link is slow.</td></tr>
 <tr><td><b>Authentication failed</b></td><td>Wrong username or password. Edit the server and enter the password again.</td></tr>
+<tr><td><b>SSH: host key changed</b></td><td>The SSH server shows a different key than the one you trusted. Make sure that is expected (ask your administrator), then use <b>Forget host key</b> in the server's SSH group.</td></tr>
+<tr><td><b>SSH: login refused / passphrase wrong</b></td><td>Check the SSH user, the key file and its passphrase, or that the agent holds the right key (<code>ssh-add -l</code>).</td></tr>
+<tr><td><b>SSH: no agent found</b></td><td>Kelid looks for the agent only in <code>SSH_AUTH_SOCK</code>. Start one and add a key with <code>ssh-add</code>, or pick another login method.</td></tr>
 <tr><td><b>TLS error</b></td><td>Check the CA file and server name. Plain servers must have TLS off, TLS servers must have it on.</td></tr>
 <tr><td><b>No permission (NOPERM)</b></td><td>The user's ACL does not allow a read command Kelid needs. Ask for read access to SCAN, TYPE, TTL and value reads.</td></tr>
 </table>

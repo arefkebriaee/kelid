@@ -94,7 +94,8 @@ def main() -> int:
         def tester(p, pw, ssh_secret=None):
             return test_connection(p, pw, host_key_verifier=host_key_policy(p.name or "new server", p.env),
                                    ssh_password_provider=lambda i: ssh_secret if i == 0 else None)
-        presenter = ServerDialogPresenter(view, store, secrets, run_async, profile, on_saved, tester=tester)
+        presenter = ServerDialogPresenter(view, store, secrets, run_async, profile, on_saved, tester=tester,
+                                       forget_host_keys=known_hosts.forget)
         view.set_presenter(presenter)
         presenter.on_opened()
         view.exec()

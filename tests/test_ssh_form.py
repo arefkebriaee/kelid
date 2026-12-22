@@ -118,3 +118,44 @@ def test_test_connection_passes_the_typed_or_saved_ssh_secret(tmp_path):
     v.form = replace(v.form, ssh_secret="typed-pw")
     p.on_test_clicked()
     assert seen == [("b", "saved-pw"), ("b", "typed-pw")] and not store.load()
+
+
+def _forgetter(tmp_path, profile=None, removed=1):
+    from kelid.services.profile_store import ProfileStore
+    from kelid.ui.server_dialog_presenter import ServerDialogPresenter
+    from test_presenters import sync_run
+    calls = []
+    v = FakeDialogView(); sec = FakeSecrets()
+    p = ServerDialogPresenter(v, ProfileStore(tmp_path / "p.json"), sec, sync_run, profile, lambda x: None,
+                              forget_host_keys=lambda h, port: (calls.append((h, port)), removed)[1])
+    p.on_opened()
+    return p, v, calls
+
+
+def test_forget_host_key_removes_the_form_hosts_key_and_says_so(tmp_path):
+    p, v, calls = _forgetter(tmp_path)
+    v.form = _form(ssh_host="bastion.example.com", ssh_port="2222")
+    p.on_forget_host_keys_clicked()
+    assert calls == [("bastion.example.com", 2222)]
+    assert v.status[-1][1] == "ok" and "bastion.example.com:2222" in v.status[-1][0] and "asks again" in v.status[-1][0]
+
+
+def test_forget_host_key_also_covers_the_hops_the_form_does_not_edit(tmp_path):
+    prof = ConnectionProfile(name="a", ssh=[SshHop(host="b1", user="u"), SshHop(host="b2", port=2200, user="u")])
+    p, v, calls = _forgetter(tmp_path, prof)
+    p.on_forget_host_keys_clicked()
+    assert calls == [("b1", 22), ("b2", 2200)]
+
+
+def test_forget_host_key_with_nothing_saved_or_bad_input(tmp_path):
+    p, v, calls = _forgetter(tmp_path, removed=0)
+    v.form = _form()
+    p.on_forget_host_keys_clicked()
+    assert v.status[-1][1] == "info" and "No trusted key" in v.status[-1][0]
+    v.form = _form(ssh_port="abc")
+    p.on_forget_host_keys_clicked()
+    assert v.status[-1][1] == "error"
+    v.form = _form(ssh_host="")
+    calls.clear()
+    p.on_forget_host_keys_clicked()
+    assert calls == []
