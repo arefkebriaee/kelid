@@ -175,7 +175,6 @@ class ServerDialogView(QDialog):
         form.addWidget(tls_box)
         form.addWidget(safe_box)
         form.addWidget(adv)
-        form.addWidget(self.status)
         form.addStretch(1)
         self.scroll = QScrollArea()
         self.scroll.setObjectName("formScroll")
@@ -187,7 +186,9 @@ class ServerDialogView(QDialog):
         root.setContentsMargins(*(theme.MARGIN_DIALOG,) * 4)
         root.setSpacing(theme.GAP_L)
         root.addWidget(self.scroll, 1)
+        root.addWidget(self.status)                       # outside the scroll area: the result of Test connection is never below the fold
         root.addLayout(buttons)
+        self.status.setVisible(False)
         self.resize(theme.MIN_SERVER_DIALOG[0], 780)
 
         self._pick_color("")
@@ -307,6 +308,7 @@ class ServerDialogView(QDialog):
         self.status.setObjectName({"ok": "ok", "error": "error"}.get(kind, "muted"))
         _repolish(self.status)
         self.status.setText(text)
+        self.status.setVisible(bool(text))
 
     def set_busy(self, busy: bool) -> None:
         self.test_btn.setEnabled(not busy)

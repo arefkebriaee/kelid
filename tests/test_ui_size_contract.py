@@ -300,3 +300,22 @@ def test_stylesheet_radii_stay_on_the_scale():
             assert r == T.R_CONTROL, f"controls use {T.R_CONTROL}px, got {r}px on '{selector.strip()}'"
             seen_control = True
     assert seen_control
+
+
+def test_server_dialog_shows_the_test_result_outside_the_scroll_area(app):
+    # "Test connection" printed its result at the bottom of the scrolling form, below the fold, so it looked like nothing happened
+    d = ServerDialogView()
+    d.set_presenter(P())
+    d.resize(*theme.MIN_SERVER_DIALOG)
+    d.show()
+    app.processEvents()
+    assert not d.status.isVisible()                       # empty until there is something to say
+    d.show_status("Connection refused: Nothing is listening on that host and port.", "error")
+    app.processEvents()
+    assert d.status.isVisible()
+    assert not _in_scroll_area(d.status)
+    bottom = d.status.mapTo(d, d.status.rect().bottomLeft()).y()
+    assert bottom <= d.test_btn.mapTo(d, d.test_btn.rect().topLeft()).y()   # just above the buttons, inside the dialog
+    d.show_status("", "info")
+    assert not d.status.isVisible()
+    d.close()
