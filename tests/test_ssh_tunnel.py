@@ -50,6 +50,16 @@ def _tunnel_threads() -> int:
     return sum(1 for t in threading.enumerate() if t.name == "kelid-ssh-tunnel")
 
 
+def _settles(cond, secs: float = 5.0) -> bool:
+    """Descriptors of the in-process test server and of closing sockets are released a moment after close(): wait for it."""
+    end = time.time() + secs
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return cond()
+
+
 def _listening(port: int) -> bool:
     with socket.socket() as s:
         s.settimeout(1)
@@ -123,8 +133,7 @@ def test_close_releases_every_thread_socket_and_descriptor(ssh, echo):
     t.close()                                           # idempotent
     assert not t.alive and not _listening(port)
     assert _tunnel_threads() == baseline_threads
-    time.sleep(0.2)
-    assert _fds() <= baseline_fds + 1                   # sockets of the in-process server may linger a moment
+    assert _settles(lambda: _fds() <= baseline_fds + 1)
 
 
 def test_repeated_open_close_does_not_leak(ssh, echo):
@@ -138,9 +147,8 @@ def test_repeated_open_close_does_not_leak(ssh, echo):
         t.close()
     with pytest.raises(SshAuthFailed):
         open_tunnel([_hop(ssh)], "127.0.0.1", echo.port, password_for=lambda i: "bad", verifier=_trust([]))
-    time.sleep(0.3)
-    assert _tunnel_threads() == baseline_threads
-    assert _fds() <= baseline_fds + 2
+    assert _settles(lambda: _tunnel_threads() == baseline_threads)
+    assert _settles(lambda: _fds() <= baseline_fds + 2)
 
 
 def test_the_listener_is_loopback_only(ssh, echo):

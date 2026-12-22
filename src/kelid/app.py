@@ -13,6 +13,9 @@ from PySide6.QtWidgets import QApplication
 import kelid
 from kelid.domain.profile import ConnectionProfile
 from kelid.services.audit_log import FileAuditSink
+from kelid.services.connection_tester import test_connection
+from kelid.services.host_key_policy import HostKeyPolicy
+from kelid.services.known_hosts import KnownHosts
 from kelid.services.profile_store import ProfileStore
 from kelid.services.secret_store import KeyringSecretStore
 from kelid.services.session import Session
@@ -27,6 +30,7 @@ from kelid.ui.browser_presenter import BrowserPresenter
 from kelid.ui.browser_view import BrowserView
 from kelid.ui.command_log_presenter import CommandLogPresenter
 from kelid.ui.confirm_dialog_presenter import ConfirmDialogPresenter, ConfirmSpec
+from kelid.ui.host_key_asker import HostKeyAsker
 from kelid.ui.preview_policy import PreviewPolicy
 from kelid.ui.conflict_dialog_presenter import ConflictDialogPresenter, ConflictSpec
 from kelid.ui.conflict_dialog_view import ConflictDialogView
@@ -70,10 +74,16 @@ def main() -> int:
     scheduler = QtScheduler()
     audit = FileAuditSink(store.path.parent / "audit.log") if hasattr(store, "path") else None
     window = MainWindowView()
+    known_hosts = KnownHosts(store.path.parent / "known_hosts")
+
+    def host_key_policy(name: str, env: str) -> HostKeyPolicy:
+        """Unknown SSH host keys are put to the user in the confirm dialog; changed keys are refused (FR-CONN-011)."""
+        return HostKeyPolicy(known_hosts, HostKeyAsker(lambda fn: scheduler.post_delayed(0, fn), ask_confirm, name, env))
 
     def open_dialog(profile: ConnectionProfile | None, on_saved) -> None:
         view = ServerDialogView(window)
-        presenter = ServerDialogPresenter(view, store, secrets, run_async, profile, on_saved)
+        tester = lambda p, pw: test_connection(p, pw, host_key_verifier=host_key_policy(p.name or "new server", p.env))   # noqa: E731
+        presenter = ServerDialogPresenter(view, store, secrets, run_async, profile, on_saved, tester=tester)
         view.set_presenter(presenter)
         presenter.on_opened()
         view.exec()
@@ -113,7 +123,8 @@ def main() -> int:
     def open_browser(profile: ConnectionProfile, events) -> BrowserPresenter:
         # the password is read inside the session thread: the keychain may block
         pw = (lambda: secrets.get(profile.id)) if profile.has_password else (lambda: None)
-        session = Session(profile, pw, scheduler=scheduler, audit=audit)
+        session = Session(profile, pw, scheduler=scheduler, audit=audit,
+                          host_key_verifier=host_key_policy(profile.name, profile.env) if profile.ssh else None)
         view = BrowserView()
         vp = ValuePanelPresenter(view.value_panel, session, watch)
         view.value_panel.set_presenter(vp)

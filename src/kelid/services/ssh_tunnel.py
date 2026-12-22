@@ -53,7 +53,11 @@ class _Client(asyncssh.SSHClient):
             return False
         info = HostKeyInfo(self._hop, host, port, key.algorithm.decode() if isinstance(key.algorithm, bytes) else str(key.algorithm),
                            key.get_fingerprint("sha256"))
-        return bool(self._verifier(info))
+        try:
+            return bool(self._verifier(info))
+        except SshError as exc:
+            self._state.verifier_error = exc
+            return False
 
     def connection_lost(self, exc: Exception | None) -> None:
         self._state.lost(exc)
@@ -65,6 +69,7 @@ class _State:
     def __init__(self) -> None:
         self.closing = False
         self.dead = False
+        self.verifier_error: SshError | None = None      # raised by the verifier (for example "host key changed")
         self.callbacks: list[Callable[[], None]] = []
         self.lock = threading.Lock()
 
@@ -152,6 +157,14 @@ def _classify(exc: BaseException, hop: SshHop) -> SshError:
     return SshError(f"SSH connection to {where} failed ({type(exc).__name__}).")
 
 
+def _algorithms(verifier, hop: SshHop) -> list[str]:
+    """The verifier may pin the algorithms of a host it already knows; otherwise the safe default list."""
+    pinned = getattr(verifier, "algorithms", None)
+    algs = pinned(hop.host, hop.port) if callable(pinned) else None
+    allowed = [a for a in (algs or HOST_KEY_ALGS) if a in HOST_KEY_ALGS]
+    return allowed or list(HOST_KEY_ALGS)
+
+
 async def _connect(hops: Sequence[SshHop], password_for: PasswordProvider | None, verifier: HostKeyVerifier | None,
                    state: _State, connect_timeout: float):
     if len(hops) != 1:
@@ -159,6 +172,8 @@ async def _connect(hops: Sequence[SshHop], password_for: PasswordProvider | None
     hop = hops[0]
     if hop.auth != "password":
         raise ValueError("this version supports password authentication only")
+    algs = _algorithms(verifier, hop)
+    pinned = algs != list(HOST_KEY_ALGS)
     password = password_for(0) if password_for else None
     if not password:
         raise SshAuthFailed(f"No password is saved for the SSH server {hop.host}:{hop.port}.")
@@ -167,12 +182,19 @@ async def _connect(hops: Sequence[SshHop], password_for: PasswordProvider | None
             hop.host, hop.port, username=hop.user or None,
             client_factory=lambda: _Client(state, 0, verifier),
             known_hosts=(),                      # nothing is pre-trusted: every key goes through the verifier
-            server_host_key_algs=list(HOST_KEY_ALGS),
+            server_host_key_algs=algs,
             password=password, preferred_auth="password", public_key_auth=False, kbdint_auth=False,
             client_keys=None, agent_path=None, agent_forwarding=False,   # no ~/.ssh scan, no agent, no forwarding
             config=None, keepalive_interval=KEEPALIVE_SECONDS, keepalive_count_max=KEEPALIVE_MISSES,
             login_timeout=connect_timeout), timeout=connect_timeout + 5)
     except BaseException as exc:
+        if state.verifier_error is not None:
+            raise state.verifier_error from None
+        if pinned and isinstance(exc, asyncssh.KeyExchangeFailed):
+            # we only offered the key type already trusted for this host and the server would not use it
+            raise SshHostKeyChanged(f"The SSH server {hop.host}:{hop.port} no longer offers the host key type Kelid trusts "
+                                    "for it. If its key was replaced on purpose, remove its line from Kelid's known_hosts "
+                                    "file and connect again.") from None
         raise _classify(exc, hop) from None
 
 

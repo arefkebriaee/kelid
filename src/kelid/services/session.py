@@ -168,6 +168,9 @@ class Session:
             pass
         self._token += 1
         self._hb += 1
+        cancel = getattr(self._host_key_verifier, "cancel_pending", None)
+        if callable(cancel):
+            cancel()                    # an open "trust this SSH host?" prompt must not keep the worker waiting
         self._pool.shutdown(wait=False)
         self.log.close()
 
