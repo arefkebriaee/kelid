@@ -9,6 +9,7 @@ import ssl
 from dataclasses import dataclass
 
 from kelid.domain.profile import ConnectionProfile
+from kelid.services.ssh_errors import SshError
 
 
 @dataclass
@@ -26,6 +27,9 @@ def classify_error(exc: BaseException) -> tuple[str, str]:
     while cur is not None and cur not in chain:
         chain.append(cur)
         cur = cur.__cause__ or cur.__context__
+    for e in chain:      # an SSH failure is named as such first: its text must not be mistaken for a Redis or socket error
+        if isinstance(e, SshError):
+            return e.label, str(e)
     text = " ".join(str(e) for e in chain).lower()
     kinds = tuple(type(e).__name__ for e in chain)
 

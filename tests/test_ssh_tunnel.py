@@ -170,3 +170,57 @@ def test_close_does_not_call_the_loss_callback(ssh, echo):
     t.on_closed(fired.set)
     t.close()
     assert not fired.wait(0.5)
+
+
+# ---- slice 3: error classes and reconnect rules (ADR-0028 points 11 and 12) ----
+from kelid.services.connection_tester import classify_error
+from kelid.services.reconnect import is_connection_loss, is_fatal
+from kelid.services import ssh_errors as E
+
+FATAL = [E.SshAuthFailed, E.SshPassphraseWrong, E.SshAgentUnavailable, E.SshHostKeyRejected, E.SshHostKeyChanged]
+RETRY = [E.SshUnreachable, E.SshTunnelDropped, E.SshForwardRefused]
+
+
+@pytest.mark.parametrize("cls", FATAL)
+def test_login_and_host_key_failures_are_fatal_and_never_retried(cls):
+    exc = cls("x")
+    assert is_fatal(exc) and not is_connection_loss(exc)
+
+
+@pytest.mark.parametrize("cls", RETRY)
+def test_unreachable_dropped_and_refused_forwarding_are_retried(cls):
+    exc = cls("x")
+    assert not is_fatal(exc) and is_connection_loss(exc)
+
+
+def test_every_class_has_its_own_label_and_names_ssh():
+    labels = [c.label for c in FATAL + RETRY]
+    assert len(set(labels)) == len(labels)
+    assert all("ssh" in l.lower() for l in labels)
+
+
+def test_the_classifier_names_ssh_failures_before_redis_or_socket_ones():
+    # the text mentions things the Redis classifier would grab ("authentication", "connection refused", "timed out")
+    for cls, text in [(E.SshAuthFailed, "authentication failed: connection refused"), (E.SshUnreachable, "timed out")]:
+        label, message = classify_error(cls(text))
+        assert label == cls.label and text in message
+
+
+def test_a_wrapped_ssh_error_is_still_found():
+    try:
+        try:
+            raise E.SshHostKeyChanged("The host key of b:22 changed.")
+        except E.SshError as inner:
+            raise RuntimeError("could not connect") from inner
+    except RuntimeError as outer:
+        assert classify_error(outer)[0] == "SSH host key changed"
+
+
+def test_redis_errors_are_classified_as_before():
+    assert classify_error(ConnectionRefusedError("[Errno 111] Connection refused"))[0] == "connection refused"
+    assert classify_error(TimeoutError("timed out"))[0] == "timeout"
+
+
+def test_the_tunnel_module_still_exports_its_errors():
+    from kelid.services import ssh_tunnel
+    assert ssh_tunnel.SshAuthFailed is E.SshAuthFailed and ssh_tunnel.SshError is E.SshError

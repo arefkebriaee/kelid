@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, Protocol
 
+from kelid.services.ssh_errors import SshError
+
 
 class Scheduler(Protocol):
     def post_delayed(self, ms: int, fn: Callable[[], None]) -> None: ...   # may be called from any thread
@@ -59,6 +61,8 @@ def is_connection_loss(exc: BaseException) -> bool:
     """True for a dead socket or a server that is not ready (worth reconnecting); False for server errors."""
     if isinstance(exc, ConnectionLost):
         return True
+    if isinstance(exc, SshError):
+        return not exc.fatal           # an unreachable SSH host or a dropped tunnel is worth retrying; a refused login is not
     import redis
     name = type(exc).__name__
     text = str(exc).upper()
@@ -70,6 +74,8 @@ def is_connection_loss(exc: BaseException) -> bool:
 
 def is_fatal(exc: BaseException) -> bool:
     """Retrying cannot help (and a bad password retried can lock the account): auth, TLS trust, unknown host."""
+    if isinstance(exc, SshError):
+        return exc.fatal
     import redis
     if isinstance(exc, (redis.exceptions.AuthenticationError, redis.exceptions.AuthenticationWrongNumberOfArgsError)):
         return True

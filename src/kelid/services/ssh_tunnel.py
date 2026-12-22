@@ -17,6 +17,8 @@ from typing import Callable, Sequence
 import asyncssh
 
 from kelid.domain.ssh import SshHop
+from kelid.services.ssh_errors import (SshAuthFailed, SshError, SshForwardRefused, SshHostKeyChanged, SshHostKeyRejected,  # noqa: F401  (re-exported)
+                                       SshTunnelDropped, SshUnreachable)
 
 logging.getLogger("asyncssh").setLevel(logging.WARNING)      # library debug text could carry secrets: never forwarded
 
@@ -25,27 +27,6 @@ HOST_KEY_ALGS = ("ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "e
                  "rsa-sha2-512", "rsa-sha2-256")      # no ssh-rsa (SHA-1) and no DSA
 KEEPALIVE_SECONDS = 20
 KEEPALIVE_MISSES = 3
-
-
-class SshError(ConnectionError):
-    """An SSH-side failure. The message never holds a password or a passphrase."""
-    label = "SSH error"
-
-
-class SshUnreachable(SshError):
-    label = "SSH host unreachable"
-
-
-class SshAuthFailed(SshError):
-    label = "SSH authentication failed"
-
-
-class SshHostKeyRejected(SshError):
-    label = "SSH host key not trusted"
-
-
-class SshForwardRefused(SshError):
-    label = "SSH server refused to reach the Redis host"
 
 
 @dataclass(frozen=True)
