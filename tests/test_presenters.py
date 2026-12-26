@@ -30,6 +30,9 @@ class FakeDialogView:
     def set_ssh_fields_enabled(self, e): self.ssh_enabled = e
     def set_ssh_auth_fields(self, a): self.ssh_auth = a
     def set_ssh_secret_placeholder(self, t): self.ssh_ph = t
+    def set_ssh_more(self, hops): self.form = __import__('dataclasses').replace(self.form, ssh_more=list(hops)); self.more_shown = list(hops)
+    def set_ssh_more_auth_fields(self, i, a): self.more_auth = (i, a)
+    def set_ssh_add_enabled(self, e): self.add_enabled = e
     def show_status(self, t, k): self.status.append((t, k))
     def set_busy(self, b): self.busy.append(b)
     def close_dialog(self, a): self.closed = a

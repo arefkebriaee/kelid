@@ -91,9 +91,9 @@ def main() -> int:
 
     def open_dialog(profile: ConnectionProfile | None, on_saved) -> None:
         view = ServerDialogView(window)
-        def tester(p, pw, ssh_secret=None):
+        def tester(p, pw, ssh_secrets=None):
             return test_connection(p, pw, host_key_verifier=host_key_policy(p.name or "new server", p.env),
-                                   ssh_password_provider=lambda i: ssh_secret if i == 0 else None)
+                                   ssh_password_provider=lambda i: (ssh_secrets or [])[i] if i < len(ssh_secrets or []) else None)
         presenter = ServerDialogPresenter(view, store, secrets, run_async, profile, on_saved, tester=tester,
                                        forget_host_keys=known_hosts.forget)
         view.set_presenter(presenter)

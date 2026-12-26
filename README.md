@@ -164,7 +164,7 @@ python -m kelid
 
 ## Not done yet
 
-Package signing, in-app update installation, a way to build a jump chain in the server dialog (the engine supports it, the dialog edits one SSH server), and other platforms (macOS, Windows, Android, iOS). See [CONTRIBUTING.md](CONTRIBUTING.md) if you want to help.
+Package signing, in-app update installation and other platforms (macOS, Windows, Android, iOS). See [CONTRIBUTING.md](CONTRIBUTING.md) if you want to help.
 
 ## License
 

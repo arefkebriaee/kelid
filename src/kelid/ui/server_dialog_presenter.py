@@ -1,12 +1,12 @@
 """Presenter for the Add/Edit server dialog. Never touches widgets: it only calls view methods."""
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Callable, Protocol
 from urllib.parse import quote
 
 from kelid.domain.profile import ENV_TAGS, RESP_MODES, ConnectionProfile
-from kelid.domain.ssh import SSH_AUTHS, SshHop, secret_key
+from kelid.domain.ssh import MAX_HOPS, SSH_AUTHS, SshHop, secret_key
 from kelid.domain.safety import DEFAULT_DANGEROUS, dangerous_text, effective_dangerous, parse_dangerous
 from kelid.domain.url import UrlError, parse_redis_url
 from kelid.services.connection_tester import TestResult, test_connection
@@ -15,6 +15,19 @@ from kelid.services.secret_store import SecretStore, SecretStoreError
 
 # run_async(fn, on_done): runs fn off the UI thread, calls on_done(result) on the UI thread.
 RunAsync = Callable[[Callable[[], object], Callable[[object], None]], None]
+
+
+@dataclass
+class SshHopForm:
+    """One more SSH server in the chain (the first one is edited by the flat ssh_* fields of ServerForm)."""
+    host: str = ""
+    port: str = "22"
+    user: str = ""
+    auth: str = "key"
+    key_path: str = ""
+    secret: str = ""               # as typed; saved to the keyring only
+    origin: int | None = None      # index of this hop in the stored profile (None = new): tells which saved secret is its own
+    saved: bool = False            # a secret of the same kind is already in the keychain (the view shows a hint)
 
 
 @dataclass
@@ -46,6 +59,7 @@ class ServerForm:
     ssh_auth: str = "key"          # key | agent | password
     ssh_key_path: str = ""
     ssh_secret: str = ""           # the SSH password or key passphrase as typed; saved to the keyring only, never to the profile
+    ssh_more: list[SshHopForm] = field(default_factory=list)    # jump chain: the servers reached through the one before
 
 
 class ServerDialogView(Protocol):
@@ -61,6 +75,9 @@ class ServerDialogView(Protocol):
     def set_ssh_fields_enabled(self, enabled: bool) -> None: ...
     def set_ssh_auth_fields(self, auth: str) -> None: ...                 # shows the key file row and names the secret field
     def set_ssh_secret_placeholder(self, text: str) -> None: ...
+    def set_ssh_more(self, hops: list[SshHopForm]) -> None: ...           # rebuilds the rows of the jump servers
+    def set_ssh_more_auth_fields(self, index: int, auth: str) -> None: ...
+    def set_ssh_add_enabled(self, enabled: bool) -> None: ...
     def show_status(self, text: str, kind: str) -> None: ...  # kind: info|ok|error
     def set_busy(self, busy: bool) -> None: ...
     def close_dialog(self, accepted: bool) -> None: ...
@@ -114,18 +131,34 @@ def validate(form: ServerForm) -> tuple[ConnectionProfile | None, dict[str, str]
         errors["dangerous"] = bad[0]
     hops: list[SshHop] = []
     if form.ssh:
-        if not form.ssh_host.strip():
-            errors["ssh_host"] = "SSH host is required"
-        ssh_port = _num(form.ssh_port, "ssh_port", 1, 65535, errors)
-        if not form.ssh_user.strip():
-            errors["ssh_user"] = "SSH user is required"
-        if form.ssh_auth not in SSH_AUTHS:
-            errors["ssh_auth"] = "Unknown SSH authentication"
-        elif form.ssh_auth == "key" and not form.ssh_key_path.strip():
-            errors["ssh_key_path"] = "Choose the private key file"
-        if not errors.keys() & {"ssh_host", "ssh_port", "ssh_user", "ssh_auth", "ssh_key_path"}:
-            hops = [SshHop(host=form.ssh_host.strip(), port=ssh_port, user=form.ssh_user.strip(), auth=form.ssh_auth,
-                           key_path=form.ssh_key_path.strip() if form.ssh_auth == "key" else "")]
+        rows = [("ssh_", form.ssh_host, form.ssh_port, form.ssh_user, form.ssh_auth, form.ssh_key_path)]
+        rows += [(f"ssh_more.{i}.", m.host, m.port, m.user, m.auth, m.key_path) for i, m in enumerate(form.ssh_more)]
+        if len(rows) > MAX_HOPS:
+            errors["ssh_host"] = f"A chain can have at most {MAX_HOPS} SSH servers"
+        ok = True
+        built: list[SshHop] = []
+        for pre, host, port_text, user, auth, key_path in rows:
+            bad = len(errors)
+            if not host.strip():
+                errors[pre + "host"] = "SSH host is required"
+            port_n = _num(port_text, pre + "port", 1, 65535, errors)
+            if not user.strip():
+                errors[pre + "user"] = "SSH user is required"
+            if auth not in SSH_AUTHS:
+                errors[pre + "auth"] = "Unknown SSH authentication"
+            elif auth == "key" and not key_path.strip():
+                errors[pre + "key_path"] = "Choose the private key file"
+            if len(errors) != bad:
+                ok = False
+                continue
+            built.append(SshHop(host=host.strip(), port=port_n, user=user.strip(), auth=auth,
+                                key_path=key_path.strip() if auth == "key" else ""))
+        if ok:
+            seen = [(h.host.lower(), h.port) for h in built]
+            if len(set(seen)) != len(seen):
+                errors["ssh_host"] = "The chain visits the same SSH server twice"
+            else:
+                hops = built
     if errors:
         return None, errors
     # the default list is stored as "no list", so a later default (new commands) reaches profiles that never changed it
@@ -146,6 +179,8 @@ def form_from_profile(p: ConnectionProfile) -> ServerForm:
     return ServerForm(
         ssh=hop is not None, ssh_host=hop.host if hop else "", ssh_port=str(hop.port) if hop else "22",
         ssh_user=hop.user if hop else "", ssh_auth=hop.auth if hop else "key", ssh_key_path=hop.key_path if hop else "",
+        ssh_more=[SshHopForm(host=h.host, port=str(h.port), user=h.user, auth=h.auth, key_path=h.key_path, origin=i + 1,
+                             saved=h.has_secret) for i, h in enumerate(p.ssh[1:])],
         name=p.name, host=p.host, port=str(p.port), db=str(p.db), username=p.username,
         password="", env=p.env, preview_writes=p.preview_writes, color=p.color,
         connect_timeout=f"{p.connect_timeout:g}", command_timeout=f"{p.command_timeout:g}",
@@ -159,7 +194,7 @@ class ServerDialogPresenter:
     def __init__(self, view: ServerDialogView, store: ProfileStore, secrets: SecretStore,
                  run_async: RunAsync, profile: ConnectionProfile | None = None,
                  on_saved: Callable[[ConnectionProfile], None] | None = None,
-                 tester: Callable[..., TestResult] = test_connection,     # tester(profile, password, ssh_secret)
+                 tester: Callable[..., TestResult] = test_connection,     # tester(profile, password, ssh_secrets)
                  forget_host_keys: Callable[[str, int], int] | None = None):       # (host, port) -> keys removed
         self._view = view
         self._store = store
@@ -195,13 +230,12 @@ class ServerDialogPresenter:
         form = v.get_form()
         hosts: list[tuple[str, int]] = []
         try:
-            if form.ssh_host.strip():
-                hosts.append((form.ssh_host.strip(), int(form.ssh_port)))
+            for host, port in [(form.ssh_host, form.ssh_port)] + [(m.host, m.port) for m in form.ssh_more]:
+                if host.strip():
+                    hosts.append((host.strip(), int(port)))
         except ValueError:
             v.show_status("Enter a valid SSH port first.", "error")
             return
-        if self._editing is not None:
-            hosts += [(h.host, h.port) for h in self._editing.ssh[1:]]       # the hops the form does not edit
         if not hosts or self._forget is None:
             v.show_status("There is no SSH server to forget.", "info")
             return
@@ -219,6 +253,24 @@ class ServerDialogPresenter:
 
     def on_ssh_auth_changed(self, auth: str) -> None:
         self._sync_ssh(replace(self._view.get_form(), ssh_auth=auth))
+
+    def on_ssh_add_hop_clicked(self) -> None:
+        form = self._view.get_form()
+        if 1 + len(form.ssh_more) >= MAX_HOPS:
+            return
+        self._view.set_ssh_more([*form.ssh_more, SshHopForm()])
+        self._sync_ssh(replace(form, ssh_more=[*form.ssh_more, SshHopForm()]))
+
+    def on_ssh_remove_hop_clicked(self, index: int) -> None:
+        form = self._view.get_form()
+        if not 0 <= index < len(form.ssh_more):
+            return
+        rest = form.ssh_more[:index] + form.ssh_more[index + 1:]
+        self._view.set_ssh_more(rest)
+        self._sync_ssh(replace(form, ssh_more=rest))
+
+    def on_ssh_more_auth_changed(self, index: int, auth: str) -> None:
+        self._view.set_ssh_more_auth_fields(index, auth)
 
     def on_skip_verify_toggled(self, checked: bool) -> None:
         self._view.set_skip_verify_warning_visible(checked)
@@ -253,10 +305,10 @@ class ServerDialogPresenter:
             self._view.show_status(errors.get("dangerous") or "Fix the highlighted fields first", "error")
             return
         password = form.password or self._stored_password()
-        ssh_secret = (form.ssh_secret or self._stored_ssh_secret(profile)) if profile.ssh else None
+        ssh_secrets = self._ssh_secrets(profile, form) if profile.ssh else []
         self._set_busy(True)
         self._view.show_status("Testing connection…", "info")
-        self._run_async(lambda: self._tester(profile, password, ssh_secret), self._on_test_done)
+        self._run_async(lambda: self._tester(profile, password, ssh_secrets), self._on_test_done)
 
     def on_save_clicked(self) -> None:
         if self._busy:
@@ -311,40 +363,54 @@ class ServerDialogPresenter:
         v = self._view
         v.set_ssh_fields_enabled(form.ssh)
         v.set_ssh_auth_fields(form.ssh_auth)
-        kept = self._editing is not None and bool(self._editing.ssh) and self._editing.ssh[0].has_secret \
-            and self._editing.ssh[0].auth == form.ssh_auth
+        for i, m in enumerate(form.ssh_more):
+            v.set_ssh_more_auth_fields(i, m.auth)
+        v.set_ssh_add_enabled(form.ssh and 1 + len(form.ssh_more) < MAX_HOPS)
+        old = self._editing.ssh[0] if self._editing is not None and self._editing.ssh else None
+        kept = old is not None and old.has_secret and old.auth == form.ssh_auth
         v.set_ssh_secret_placeholder("Saved in keychain. Leave empty to keep it" if kept else "")
 
-    def _stored_ssh_secret(self, profile: ConnectionProfile) -> str | None:
-        """The saved secret of the first hop when it is still the same kind of secret (a password stays a password)."""
-        prev = self._editing.ssh[0] if self._editing is not None and self._editing.ssh else None
-        if prev is None or not prev.has_secret or not profile.ssh or prev.auth != profile.ssh[0].auth:
+    def _old_hop(self, origin: int | None) -> SshHop | None:
+        old = self._editing.ssh if self._editing is not None else []
+        return old[origin] if origin is not None and 0 <= origin < len(old) else None
+
+    def _typed_and_origins(self, profile: ConnectionProfile, form: ServerForm) -> list[tuple[str, int | None]]:
+        """For each hop of the new chain: the secret as typed ("" = none) and the index of the stored hop it came from."""
+        pairs = [(form.ssh_secret, 0 if self._editing is not None and self._editing.ssh else None)]
+        pairs += [(m.secret, m.origin) for m in form.ssh_more]
+        return pairs[:len(profile.ssh)]
+
+    def _kept_secret(self, hop: SshHop, origin: int | None) -> str | None:
+        """The saved secret of the stored hop this one came from, if it is still the same kind of secret."""
+        prev = self._old_hop(origin)
+        if prev is None or not prev.has_secret or prev.auth != hop.auth or hop.auth == "agent":
             return None
         try:
-            return self._secrets.get(secret_key(self._editing.id, 0))
+            return self._secrets.get(secret_key(self._editing.id, origin))
         except SecretStoreError:
             return None
 
+    def _ssh_secrets(self, profile: ConnectionProfile, form: ServerForm) -> list[str | None]:
+        """What each hop will log in with now: what was typed, else what is saved."""
+        return [(typed or self._kept_secret(hop, origin)) or None
+                for hop, (typed, origin) in zip(profile.ssh, self._typed_and_origins(profile, form))]
+
     def _save_ssh_secret(self, profile: ConnectionProfile, form: ServerForm) -> None:
-        """Keep the keyring in step with the form. The profile only records whether a secret exists (has_secret)."""
+        """Keep the keyring in step with the chain. The profile only records whether a secret exists (has_secret)."""
         old = list(self._editing.ssh) if self._editing is not None else []
-        if profile.ssh:
-            hop = profile.ssh[0]
-            key = secret_key(profile.id, 0)
+        values = self._ssh_secrets(profile, form)             # read every secret to keep before any entry is rewritten
+        for hop, value in zip(profile.ssh, values):
+            hop.has_secret = bool(value) and hop.auth != "agent"
+        if profile.ssh and profile.ssh[0].auth == "agent":
+            values[0] = None
+        for i, (hop, value) in enumerate(zip(profile.ssh, values)):
             if hop.auth == "agent":
-                hop.has_secret = False
-            elif form.ssh_secret:
-                self._secrets.set(key, form.ssh_secret)
-                hop.has_secret = True
-            else:                                     # nothing typed: keep what is saved, unless it is another kind of secret
-                hop.has_secret = bool(old) and old[0].has_secret and old[0].auth == hop.auth
-            if not hop.has_secret and old and old[0].has_secret:
-                self._secrets.delete(key)
-            profile.ssh = [hop, *old[1:]]           # more hops than the form edits (a later slice) are kept as they were
-        else:
-            for i, hop in enumerate(old):
-                if hop.has_secret:
-                    self._secrets.delete(secret_key(profile.id, i))
+                value = None
+            if value:
+                self._secrets.set(secret_key(profile.id, i), value)
+        for j, prev in enumerate(old):
+            if prev.has_secret and not (j < len(profile.ssh) and profile.ssh[j].has_secret):
+                self._secrets.delete(secret_key(profile.id, j))
 
     def _sync_tls(self, form: ServerForm) -> None:
         self._view.set_tls_fields_enabled(form.tls)

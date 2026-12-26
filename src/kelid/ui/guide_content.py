@@ -37,7 +37,8 @@ loaded in your running ssh-agent) or <i>Password</i>. The Host and Port above ar
 sees it</i>, for example <code>127.0.0.1</code> or an internal name. The first time, Kelid shows the SSH server's key
 fingerprint and asks whether to trust it; check it against the one your administrator gave you. If the key later
 changes, Kelid refuses to connect and tells you. If that was on purpose (the server was rebuilt), use <b>Forget host key</b>
-and connect again. A key passphrase or password is saved only in your keyring. Kelid never reads your <code>~/.ssh</code>
+and connect again. If the Redis server sits behind more than one SSH server, press <b>Add jump server</b>: Kelid logs
+in to the first one, then through it to the next, and so on (up to four). Each one has its own key check and login. A key passphrase or password is saved only in your keyring. Kelid never reads your <code>~/.ssh</code>
 folder by itself and never forwards your agent.</li>
 <li><b>Advanced</b>: connect and command timeouts, and the protocol (RESP). Leave it on <i>auto</i> unless a proxy needs RESP2.</li>
 </ul>

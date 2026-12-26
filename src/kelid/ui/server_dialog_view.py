@@ -11,9 +11,9 @@ from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QComboBox, QDialog, Q
 from kelid.ui import theme
 from kelid.ui.layout import style_combo
 from kelid.domain.profile import ENV_COLORS, ENV_TAGS, RESP_MODES, SERVER_COLORS
-from kelid.ui.server_dialog_presenter import ServerForm
+from kelid.ui.server_dialog_presenter import ServerForm, SshHopForm
+from kelid.ui.ssh_hop_row_widgets import SSH_AUTH_LABELS, SshHopRow
 
-SSH_AUTH_LABELS = (("Private key", "key"), ("SSH agent", "agent"), ("Password", "password"))
 
 
 def _repolish(w: QWidget) -> None:
@@ -118,7 +118,10 @@ class ServerDialogView(QDialog):
         self.ssh_forget = QPushButton("Forget host key")
         self.ssh_forget.setToolTip("Remove the trusted key of this SSH server, so Kelid asks again. "
                                    "Use it after the server was rebuilt or its key was replaced on purpose.")
-        self.ssh_hint = QLabel("The Redis host and port above are the address as the SSH server sees it. "
+        self.ssh_add = QPushButton("Add jump server")
+        self.ssh_add.setToolTip("Reach the server through one more SSH server: Kelid logs in to the first, then through it to the next.")
+        self._hop_rows: list[SshHopRow] = []
+        self.ssh_hint = QLabel("The Redis host and port above are the address as the last SSH server sees it. "
                                "Kelid asks you to trust the SSH server's key the first time, and refuses a changed key.",
                                wordWrap=True, objectName="muted")
 
@@ -129,7 +132,7 @@ class ServerDialogView(QDialog):
             "ssh_host": self.ssh_host, "ssh_port": self.ssh_port, "ssh_user": self.ssh_user, "ssh_key_path": self.ssh_key,
         }
         self._ssh_widgets: list[QWidget] = [self.ssh_host, self.ssh_port, self.ssh_user, self.ssh_auth, self.ssh_key,
-                                            self.ssh_secret, self.ssh_forget]
+                                            self.ssh_secret, self.ssh_forget, self.ssh_add]
         self._tls_widgets: list[QWidget] = [self.tls_ca, self.tls_cert, self.tls_key, self.tls_sni, self.tls_skip]
 
         main = QFormLayout()
@@ -167,6 +170,9 @@ class ServerDialogView(QDialog):
         self.ssh_key_row = self._with_browse(self.ssh_key, self._ssh_widgets)
         ssh_form.addRow(self.ssh_key_label, self.ssh_key_row)
         ssh_form.addRow(self.ssh_secret_label, self.ssh_secret)
+        self._hops_box = QVBoxLayout()                 # the jump servers, rebuilt by set_ssh_more
+        ssh_form.addRow(self._hops_box)
+        ssh_form.addRow(self.ssh_add)
         ssh_form.addRow(self.ssh_hint)
         ssh_form.addRow(self.ssh_forget)
 
@@ -241,6 +247,7 @@ class ServerDialogView(QDialog):
         # events -> presenter (resolved lazily so the presenter can be attached after construction)
         self.url.textChanged.connect(lambda t: self.presenter.on_url_pasted(t))
         self.tls.toggled.connect(lambda c: self.presenter.on_tls_toggled(c))
+        self.ssh_add.clicked.connect(lambda: self.presenter.on_ssh_add_hop_clicked())
         self.ssh_forget.clicked.connect(lambda: self.presenter.on_forget_host_keys_clicked())
         self.ssh.toggled.connect(lambda c: self.presenter.on_ssh_toggled(c))
         self.ssh_auth.currentIndexChanged.connect(lambda _i: self.presenter.on_ssh_auth_changed(self.ssh_auth.currentData()))
@@ -321,6 +328,7 @@ class ServerDialogView(QDialog):
         self.ssh_auth.setCurrentIndex(max(0, self.ssh_auth.findData(f.ssh_auth)))
         self.ssh_key.setText(f.ssh_key_path)
         self.ssh_secret.setText(f.ssh_secret)
+        self.set_ssh_more(f.ssh_more)
 
     def get_form(self) -> ServerForm:
         return ServerForm(
@@ -335,13 +343,17 @@ class ServerDialogView(QDialog):
             ssh=self.ssh.isChecked(), ssh_host=self.ssh_host.text(), ssh_port=self.ssh_port.text(),
             ssh_user=self.ssh_user.text(), ssh_auth=self.ssh_auth.currentData() or "key",
             ssh_key_path=self.ssh_key.text(), ssh_secret=self.ssh_secret.text(),
+            ssh_more=[r.get_hop() for r in self._hop_rows],
         )
 
     def set_password_placeholder(self, text: str) -> None:
         self.password.setPlaceholderText(text)
 
     def show_field_errors(self, errors: dict[str, str]) -> None:
-        for key, widget in self._fields.items():
+        fields = dict(self._fields)
+        for i, row in enumerate(self._hop_rows):
+            fields.update({f"ssh_more.{i}.{k}": w for k, w in row.fields.items()})
+        for key, widget in fields.items():
             widget.setProperty("invalid", key in errors)
             widget.setToolTip(errors.get(key, ""))
             _repolish(widget)
@@ -364,6 +376,8 @@ class ServerDialogView(QDialog):
     def set_ssh_fields_enabled(self, enabled: bool) -> None:
         for w in self._ssh_widgets:
             w.setEnabled(enabled)
+        for row in self._hop_rows:
+            row.setEnabled(enabled)
 
     def set_ssh_auth_fields(self, auth: str) -> None:
         self.ssh_key_label.setVisible(auth == "key")
@@ -375,6 +389,30 @@ class ServerDialogView(QDialog):
             self.ssh_secret.setToolTip("Only needed if the key file is protected by a passphrase. Saved in the keychain, never in a file.")
         elif auth == "password":
             self.ssh_secret.setToolTip("Saved in the keychain, never in a file. A key or the SSH agent is safer.")
+
+    def set_ssh_more(self, hops: list[SshHopForm]) -> None:
+        """Rebuild the jump-server rows. Rows are re-created, so what the user typed comes back from `hops`."""
+        for row in self._hop_rows:
+            self._hops_box.removeWidget(row)
+            row.deleteLater()
+        self._hop_rows = []
+        for i, h in enumerate(hops):
+            row = SshHopRow(i + 2)
+            row.set_hop(h)
+            row.show_auth(h.auth)
+            row.remove.clicked.connect(lambda _=False, i=i: self.presenter.on_ssh_remove_hop_clicked(i))
+            row.auth.currentIndexChanged.connect(
+                lambda _i, i=i, row=row: self.presenter.on_ssh_more_auth_changed(i, row.auth.currentData()))
+            row.setEnabled(self.ssh.isChecked())
+            self._hops_box.addWidget(row)
+            self._hop_rows.append(row)
+
+    def set_ssh_more_auth_fields(self, index: int, auth: str) -> None:
+        if 0 <= index < len(self._hop_rows):
+            self._hop_rows[index].show_auth(auth)
+
+    def set_ssh_add_enabled(self, enabled: bool) -> None:
+        self.ssh_add.setEnabled(enabled)
 
     def set_ssh_secret_placeholder(self, text: str) -> None:
         self.ssh_secret.setPlaceholderText(text)
