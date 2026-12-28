@@ -15,6 +15,7 @@ from kelid.ui.browser_view import BrowserView
 from kelid.ui.command_log_view import CommandLogView
 from kelid.ui.confirm_dialog_view import ConfirmDialogView
 from kelid.ui.prompt_dialog_view import PromptDialogView
+from kelid.ui.pubsub_view import PubSubView
 from kelid.ui.conflict_dialog_view import ConflictDialogView
 from kelid.ui.edit_dialog_view import EditDialogView
 from kelid.ui.guide_view import GuideView
@@ -102,6 +103,17 @@ def _views(app):
     g.set_topics(["Start", "Shortcuts"])
     g.resize(*T.MIN_GUIDE_DIALOG)
     out["guide"] = g
+    ps = PubSubView()
+    ps.set_presenter(P())
+    ps.stop_timer()
+    ps.set_identity("Pub/Sub · stage", "stage", "#F5B544")
+    ps.show_subscriptions(["channel  orders", "pattern  user:*"], 0)
+    ps.set_pattern_choices(["Pattern: all", "Channel subscriptions only", "user:*"], 0)
+    ps.set_banner("Connection lost. Messages published now are not received and cannot be counted.", "Resubscribe")
+    ps.set_overlay("No messages match these filters.", True)
+    ps.show_detail("orders · channel subscription", "x", "text")
+    ps.resize(*T.MIN_PUBSUB_WINDOW)
+    out["pubsub"] = ps
     c = CommandLogView()
     c.set_presenter(P())
     c.resize(T.MIN_LOG_W, 260)

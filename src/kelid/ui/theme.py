@@ -67,6 +67,7 @@ MIN_PROMPT_DIALOG = (480, 220)
 MIN_DATABASES_DIALOG = (420, 420)
 MIN_BULK_DIALOG = (640, 480)
 MIN_CONSOLE_WINDOW = (640, 400)
+MIN_PUBSUB_WINDOW = (720, 480)
 MIN_UPDATE_DIALOG = (520, 360)
 
 CHECK_ICON = (Path(__file__).parent / "assets" / "check.svg").as_posix()
@@ -200,6 +201,8 @@ QTableWidget, QTableView { background: transparent; border: none; gridline-color
 QTableView { selection-background-color: transparent; }
 QTableWidget::item { padding: 0 8px; }
 QTableWidget::item:focus { border: 1px solid #A5ABFF; }
+QTableView#pubsubTable { selection-background-color: #2A2F5C; }
+QTableView#pubsubTable::item { padding: 0 8px; }
 QHeaderView { background: transparent; }
 QHeaderView::section { background: #1B2030; color: #B4BAC8; border: none; border-right: 1px solid #232837;
   padding: 0 ${PAD_INPUT}px; min-height: ${HEADER_BOX}px; }

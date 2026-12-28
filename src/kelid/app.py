@@ -41,9 +41,13 @@ from kelid.ui.field_delete_flow import FieldDeleteFlow
 from kelid.ui.bulk_delete_dialog_presenter import BulkDeletePresenter
 from kelid.ui.bulk_delete_dialog_view import BulkDeleteDialogView
 from kelid.services.console_session import ConsoleSession
+from kelid.domain.pubsub import Inbox
+from kelid.services.pubsub_session import PubSubSession
 from kelid.services.history_store import HistoryStore
 from kelid.ui.console_presenter import ConsolePresenter
 from kelid.ui.console_view import ConsoleView
+from kelid.ui.pubsub_presenter import PubSubPresenter
+from kelid.ui.pubsub_view import PubSubView
 from kelid.ui.key_ops_flow import KeyOpsFlow
 from kelid.ui.prompt_dialog_presenter import PromptDialogPresenter, PromptSpec
 from kelid.ui.prompt_dialog_view import PromptDialogView
@@ -193,13 +197,37 @@ def main() -> int:
             cp.on_opened()
             cv.show()
 
+        pubsubs: dict = {}
+
+        def open_pubsub() -> None:
+            if "view" in pubsubs:
+                pubsubs["view"].show()
+                pubsubs["view"].raise_()
+                pubsubs["view"].activateWindow()
+                return
+            ps = PubSubSession(profile, pw, session.log, Inbox(),
+                               protocol_provider=lambda: session.info.protocol if session.info else None,
+                               endpoint_provider=session.tunnel_endpoint)
+            pv = PubSubView()
+            pp = PubSubPresenter(pv, ps, profile, on_close=lambda: pubsubs.pop("view", None))
+            pv.set_presenter(pp)
+            pubsubs["view"] = pv
+            pp.on_opened()
+            pv.show()
+
+        def close_pubsub() -> None:
+            pv = pubsubs.pop("view", None)
+            if pv is not None:
+                pv.close()
+
         def close_console() -> None:
             cv = consoles.pop("view", None)
             if cv is not None:
                 cv.close()
 
         bp = BrowserPresenter(view, session, watch, profile, events, vp, lp, scheduler,
-                              editor=edit, key_ops=key_op, bulk=bulk, console=open_console, console_close=close_console)
+                              editor=edit, key_ops=key_op, bulk=bulk, console=open_console, console_close=close_console,
+                              pubsub=open_pubsub, pubsub_close=close_pubsub)
         view.set_presenter(bp)
         window.add_panel(profile.id, view)
         bp.on_opened()

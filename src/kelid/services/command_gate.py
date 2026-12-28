@@ -114,5 +114,24 @@ class CommandGate:
         self.check(args)
 
 
+PUBSUB_ALLOWED = frozenset({"SUBSCRIBE", "PSUBSCRIBE", "UNSUBSCRIBE", "PUNSUBSCRIBE", "PING"})
+
+
+class PubSubGate:
+    """The policy of a Pub/Sub connection (V1-C): subscribe, unsubscribe and PING, nothing else. PUBLISH is refused, and
+    these names stay out of ALLOWED so the browser's connection can never enter subscriber mode."""
+
+    def check(self, args) -> None:
+        name = _name(args[0])
+        if name not in PUBSUB_ALLOWED:
+            raise CommandNotAllowed(f"{name} is not allowed on the Pub/Sub connection")
+
+    def check_wire(self, args) -> None:
+        name = _name(args[0])
+        if name in HANDSHAKE and (name != "CLIENT" or _sub(args) in _CLIENT_SUBS):
+            return
+        self.check(args)
+
+
 def _name_exact(a) -> str:
     return a.decode("ascii", "replace").lower() if isinstance(a, (bytes, bytearray)) else str(a).lower()

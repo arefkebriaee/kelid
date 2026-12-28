@@ -30,6 +30,8 @@ def observe(base, observer, guard=None):
             mark = getattr(observer, "sent", None)
             if mark is not None:
                 mark(token)
+            if getattr(observer, "fire_and_forget", False):
+                self._finish(True, "")     # a subscriber reads messages, not one reply per command
             return result
 
         def pack_commands(self, commands):

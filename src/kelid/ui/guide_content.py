@@ -112,6 +112,18 @@ or <i>no TTL</i>). Hover a key to see its full name.</li>
 keys, only the last one you clicked is shown.</li>
 </ul>
 """),
+    ("Pub/Sub", """
+<h2>Pub/Sub</h2>
+<p>The <b>Pub/Sub</b> button under the key list opens a window that listens on its own connection. Kelid does not publish.</p>
+<ul>
+<li>Choose <b>Channel</b> or <b>Pattern</b>, type the name and press <b>Subscribe</b>. Only messages published from then on arrive. Put quotes around a name to type escapes, as in <code>redis-cli</code>.</li>
+<li>The list keeps the newest 10,000 messages or 64 MiB, whichever comes first, and 64 KiB of each payload. Click a message to read it.</li>
+<li><b>Pause</b> freezes the list; messages are still received. <b>Clear</b> empties the list and resets the counts.</li>
+<li><b>Dropped</b> counts messages that arrived faster than they could be shown. A message that matches two subscriptions is received twice.</li>
+<li>If the connection is lost, the list shows where. How many messages were lost cannot be known. Press <b>Resubscribe</b>; Kelid does not do it by itself. A server also disconnects a subscriber that reads too slowly.</li>
+<li>Closing the window ends every subscription.</li>
+</ul>
+"""),
     ("Safety", """
 <h2>Safety</h2>
 <ul>

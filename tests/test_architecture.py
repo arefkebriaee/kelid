@@ -67,3 +67,11 @@ def test_presenters_import_without_pyside():
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                        env={"PYTHONPATH": str(SRC.parent), "PATH": ""})
     assert r.returncode == 0, r.stderr[-800:]
+
+
+def test_only_connection_owners_use_send_command():
+    """The console (any command) and the Pub/Sub reader (gated) own their connections; nothing else writes commands."""
+    allowed = {"console_session.py", "pubsub_session.py", "observed_connection.py"}
+    bad = [f"{f.relative_to(SRC)}:{n.lineno}" for f in SRC.rglob("*.py") if f.name not in allowed
+           for n in ast.walk(ast.parse(f.read_text())) if isinstance(n, ast.Attribute) and n.attr == "send_command"]
+    assert not bad, "\n".join(bad)
