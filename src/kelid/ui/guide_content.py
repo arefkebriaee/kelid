@@ -102,7 +102,7 @@ or <i>no TTL</i>). Hover a key to see its full name.</li>
 <tr><td><b>list</b></td><td>Table of index / value (first 500 items).</td></tr>
 <tr><td><b>set</b></td><td>Table of members (up to 500).</td></tr>
 <tr><td><b>zset</b></td><td>Table of member / score, lowest score first (first 500).</td></tr>
-<tr><td><b>stream</b></td><td>Entries with their ids and fields (first 500).</td></tr>
+<tr><td><b>stream</b></td><td>Read only. Entries newest first, 100 per page, with a time range and IDs as dates; a summary; consumer groups, consumers and pending entries. Looking never changes a group.</td></tr>
 </table>
 <p>When a value is cut off, a note beside the header says how much is shown. Other types (modules, etc.) are not shown yet.</p>
 <ul>

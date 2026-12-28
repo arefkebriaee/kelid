@@ -11,6 +11,7 @@ import time
 from typing import Callable, Protocol
 
 from kelid.ui.edit_targets import EditRequest
+from kelid.ui.stream_presenter import StreamPresenter
 from kelid.domain.decoders import BIDI_CONTROLS, REGISTRY, DecodeOptions, DecodeResult, escape_bytes, escape_name, is_binary, reveal_bidi, reveal_invisible
 from kelid.domain.format import age_text, describe_ttl, full_time, human_size, show_bytes
 from kelid.domain.jsonview import MAX_JSON_BYTES, format_json
@@ -71,6 +72,11 @@ class ValuePanelPresenter:
         self._closed = False
         self._writable = False            # the session may write (write mode on)
         self._edit_host = None            # edit_host(EditRequest): opens the editor / delete flow
+        self._stream = None
+        stream_view = getattr(view, "stream_view", None)
+        if hasattr(stream_view, "set_presenter"):
+            self._stream = StreamPresenter(stream_view, session, watch)
+            stream_view.set_presenter(self._stream)
         self._reset()
 
     def _reset(self) -> None:
@@ -102,6 +108,7 @@ class ValuePanelPresenter:
         self._changed = ""
         self._reloading = False
         self._keep: dict | None = None         # settings carried over a reload
+        self._keep_stream = False
         self._prev_state: dict | None = None   # the shown state, put back if the reload fails
         self._prev_fp: tuple | None = None
 
@@ -109,6 +116,7 @@ class ValuePanelPresenter:
     def open(self, key: bytes, _retyped: bool = False) -> None:
         self._gen += 1
         self._reset()
+        self._reset_stream()
         self._key = key
         self._retyped = _retyped
         self._view.set_filter_text("")
@@ -126,15 +134,17 @@ class ValuePanelPresenter:
     def reload(self) -> None:
         if not self._key or self._busy or not self._available or self._closed:
             return
+        was_stream = self._typ == "stream"
         keep = dict(typ=self._typ, mode=self._mode, enc=self._encoding, inv=self._invisible, mini=self._minify,
                     filter=self._filter)
         prev = {k: v for k, v in self.__dict__.items()
                 if k not in ("_view", "_session", "_watch", "_clock", "_gen", "_closed", "_available",
-                             "_writable", "_edit_host")}
+                             "_writable", "_edit_host", "_stream")}
         prev_fp, key, was_shown = self._fp, self._key, self._shown
         self._gen += 1
         self._reset()
         self._key, self._keep = key, keep
+        self._keep_stream = was_stream
         self._prev_state = prev if was_shown else None
         self._prev_fp = prev_fp
         self._reloading = True
@@ -147,6 +157,8 @@ class ValuePanelPresenter:
 
     def set_available(self, available: bool) -> None:
         self._available = available
+        if self._stream is not None:
+            self._stream.set_available(available)
         self._view.set_reload_enabled(available and bool(self._key) and not self._busy)
         self._update_edit()
 
@@ -270,7 +282,12 @@ class ValuePanelPresenter:
         self._view.set_reload_enabled(self._available and bool(self._key))
         self._view.set_freshness("", False, "")
 
+    def _reset_stream(self) -> None:
+        if self._stream is not None:
+            self._stream.reset()
+
     def unavailable(self) -> None:
+        self._reset_stream()
         self._gen += 1
         self._busy = False
         self._view.show_message("Not available while disconnected", "This value can be read after Kelid reconnects.", False)
@@ -278,6 +295,7 @@ class ValuePanelPresenter:
     def clear(self) -> None:
         self._gen += 1
         self._reset()
+        self._reset_stream()
         self._view.set_reload_enabled(False)
         self._view.set_freshness("", False, "")
         self._view.set_filter_text("")
@@ -287,6 +305,7 @@ class ValuePanelPresenter:
         self._closed = True
         self._gen += 1
         self._reset()
+        self._reset_stream()
 
     # ---- events from the view --------------------------------------------------
     def on_mode_changed(self, mode: str) -> None:
@@ -307,7 +326,7 @@ class ValuePanelPresenter:
         self._invisible = on
         if self._typ == "string":
             self._render_string()
-        else:
+        elif self._typ in COLUMNS:
             self._render_table()
 
     def on_minify_toggled(self, on: bool) -> None:
@@ -316,7 +335,7 @@ class ValuePanelPresenter:
             self._render_string()
 
     def on_filter_changed(self, text: str) -> None:
-        if self._shown and self._typ != "string" and text != self._filter:
+        if self._shown and self._typ in COLUMNS and text != self._filter:
             self._filter = text
             self._render_table()
 
@@ -388,6 +407,9 @@ class ValuePanelPresenter:
             self._view.show_message("This key no longer exists",
                                     "It was deleted or expired since the list was scanned. Refresh the list (F5).", False)
             return
+        if h.type == "stream" and self._stream is not None:          # type: ignore[attr-defined]
+            self._open_stream()
+            return
         if h.type in ("other", "stream"):                             # type: ignore[attr-defined]
             self._idle()
             name = h.raw_type or h.type                               # type: ignore[attr-defined]
@@ -403,6 +425,20 @@ class ValuePanelPresenter:
             self._watch(self._session.get_range(self._key, 0, n), lambda r: self._on_chunk(r, gen))
         else:
             self._request_page(0)
+
+    def _open_stream(self) -> None:
+        """The stream viewer reads and renders; this panel keeps the header, Reload and freshness."""
+        reloading = self._reloading
+        self._shown = True
+        self._prev_fp = None                      # a length alone cannot say "unchanged"
+        count = "length not allowed" if self._size < 0 else f"{self._size:,} entries"
+        self._view.show_header(self._name(), self._typ, f"{describe_ttl(self._ttl)}  ·  {count}")
+        self._view.show_stream()                  # type: ignore[attr-defined]
+        self._settle()
+        if reloading and self._keep_stream:
+            self._stream.reload()                 # type: ignore[union-attr]
+        else:
+            self._stream.open(self._key)          # type: ignore[union-attr]
 
     def _on_chunk(self, result: object, gen: int) -> None:
         if gen != self._gen or self._closed:

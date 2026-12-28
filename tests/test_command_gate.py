@@ -19,8 +19,10 @@ def test_read_only_gate_refuses_every_write_and_unknown_command():
     for c in WRITES + NEVER + ["GET", "LINDEX", "ZSCORE", "HGETALL"]:
         with pytest.raises(CommandNotAllowed):
             g.check((c, b"k"))
+    bounded = {"XRANGE": ("k", "-", "+", "COUNT", 1), "XREVRANGE": ("k", "+", "-", "COUNT", 1),
+               "XINFO": ("STREAM", "k"), "XPENDING": ("k", "g")}            # allowed in these forms only
     for c in ALLOWED:
-        g.check((c.lower(), b"k"))
+        g.check((c.lower(), *bounded.get(c, ("k",))))
 
 
 def test_enabling_writes_admits_only_the_typed_registry():

@@ -26,6 +26,7 @@ from kelid.services.reconnect import (BackoffPolicy, ConnectionLost, ConnState, 
                                       is_connection_loss, is_fatal)
 from kelid.domain.paging import PAGE_ROWS, Deduper, Page, format_score
 from kelid.services.client_factory import open_client
+from kelid.services import stream_reads
 
 DEFAULT_DATABASES = 16     # the Redis and Valkey default, used when the server will not tell us
 TYPE_CODES = ("string", "hash", "list", "set", "zset", "stream")
@@ -153,6 +154,29 @@ class Session:
     def read_page(self, key: bytes, typ: str, cursor: int, count: int = PAGE_ROWS,
                   seen: Deduper | None = None) -> Future:
         return self._submit(self._read_page, key, typ, cursor, count, seen)
+
+    # streams: read only, every call bounded (V1-B)
+    def stream_summary(self, key: bytes) -> Future:
+        return self._submit(stream_reads.summary, self._exec, key)
+
+    def stream_entries(self, key: bytes, lo: str = "", hi: str = "", older_than=None, newer_than=None) -> Future:
+        return self._submit(stream_reads.entries, self._exec, key, lo, hi, older_than, newer_than)
+
+    def stream_entry(self, key: bytes, sid) -> Future:
+        return self._submit(stream_reads.entry, self._exec, key, sid)
+
+    def stream_groups(self, key: bytes) -> Future:
+        return self._submit(stream_reads.groups, self._exec, key)
+
+    def stream_consumers(self, key: bytes, group: bytes) -> Future:
+        return self._submit(stream_reads.consumers, self._exec, key, group)
+
+    def stream_pending_summary(self, key: bytes, group: bytes) -> Future:
+        return self._submit(stream_reads.pending_summary, self._exec, key, group)
+
+    def stream_pending(self, key: bytes, group: bytes, start=None, consumer: bytes | None = None,
+                       idle_ms: int = 0) -> Future:
+        return self._submit(stream_reads.pending, self._exec, key, group, start, consumer, idle_ms)
 
     def switch_db(self, db: int) -> Future:
         return self._submit_raw(self._switch_db, db)
@@ -572,6 +596,10 @@ class Session:
             self._close_tunnel()                 # no tunnel is left open after a failed connect
             raise
         self._client = client
+        callbacks = getattr(client, "response_callbacks", None)
+        if callbacks is not None:                        # stream replies are parsed raw: redis-py drops
+            for name in ("XRANGE", "XREVRANGE", "XPENDING"):      # duplicate field names (domain/streams.py)
+                callbacks.pop(name, None)
         keyspace = self._keyspace()
         self.info = SessionInfo(product, version, proto, self.profile.db, int(self._exec("DBSIZE")),
                                 keyspace, self._db_count(keyspace))
@@ -667,7 +695,12 @@ class Session:
         if raw == "none":
             return ValueHead(key, "none", -2, 0, raw)
         typ = raw if raw in TYPE_CODES else "other"
-        size = int(self._exec(SIZE_COMMANDS[typ], key)) if typ in SIZE_COMMANDS else 0
+        try:
+            size = int(self._exec(SIZE_COMMANDS[typ], key)) if typ in SIZE_COMMANDS else 0
+        except Exception as exc:                       # an ACL may deny XLEN and still allow XRANGE
+            if typ != "stream" or "NOPERM" not in str(exc) and type(exc).__name__ != "NoPermissionError":
+                raise
+            size = -1
         ttl = ms if ms < 0 else max(1, (ms + 999) // 1000)
         return ValueHead(key, typ, ttl, size, raw)
 
@@ -742,13 +775,6 @@ class Session:
             size = int(x("ZCARD", key))
             rows = [[m, format_score(sc)] for m, sc in _pairs(list(x("ZRANGE", key, 0, n - 1, "WITHSCORES")))]
             cols = ["member", "score"]
-        elif typ == "stream":
-            size = int(x("XLEN", key))
-            rows = []
-            for sid, fields in x("XRANGE", key, "-", "+", "COUNT", n):
-                kv = list(fields.items()) if isinstance(fields, dict) else _pairs(list(fields))
-                rows.append([sid, b"  ".join(_text(k).encode() + b"=" + _text(v).encode() for k, v in kv)])
-            cols = ["id", "fields"]
         else:
             return ValueData(key, typ, ttl, 0, [], [], missing=typ == "none")
         return ValueData(key, typ, ttl, size, cols, rows[:n], size > n or len(rows) > n,

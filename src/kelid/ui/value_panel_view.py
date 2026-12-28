@@ -17,6 +17,7 @@ from kelid.domain.decoders import ENCODINGS
 from kelid.ui import theme
 from kelid.ui.layout import card, style_combo, style_table
 from kelid.ui.safe_text import plain_labels, plain_tip
+from kelid.ui.stream_view import StreamView
 
 MODE_LABELS = {"raw": "Raw", "text": "Text", "hex": "Hex", "json": "JSON"}
 MONO = ["JetBrains Mono", "DejaVu Sans Mono", "Menlo", "Consolas"]
@@ -204,7 +205,8 @@ class ValuePanelView(QWidget):
         self.msg = QWidget()
         self.msg.setLayout(mbox)
         self.stack = QStackedWidget()
-        for w in (self.msg, self.text, self.table):
+        self.stream_view = StreamView()
+        for w in (self.msg, self.text, self.table, self.stream_view):
             self.stack.addWidget(w)
         self.stack_card = card(self.stack)
 
@@ -291,6 +293,12 @@ class ValuePanelView(QWidget):
         for w in (self.toolbar, self.footer, self.meta_label, self.fresh, self.reload_btn, self.name_label, self.type_label):
             w.setVisible(visible)
         self.banner.setVisible(visible and bool(self.banner.text()))
+
+    def show_stream(self) -> None:
+        """The stream viewer has its own tabs and footer; the header, Reload and freshness stay."""
+        for w in (self.toolbar, self.footer, self.banner):
+            w.setVisible(False)
+        self.stack.setCurrentWidget(self.stream_view)
 
     def set_edit_state(self, visible: bool, enabled: bool, tip: str) -> None:
         self._edit_wanted = visible

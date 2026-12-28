@@ -14,7 +14,7 @@ ALLOWED = frozenset({
     "PING", "INFO", "DBSIZE", "SCAN", "TYPE", "TTL", "PTTL", "EXISTS",
     # value reads (bounded by the caller: GETRANGE / COUNT / ranges)
     "STRLEN", "GETRANGE", "HLEN", "HSCAN", "HGET", "LLEN", "LRANGE", "SCARD", "SSCAN", "ZCARD", "ZRANGE",
-    "XLEN", "XRANGE",
+    "XLEN", "XRANGE", "XREVRANGE", "XINFO", "XPENDING",        # streams, limited further by _check_shape
 })
 
 # The typed writes of Release 2 (create and edit). Named here, usable only while writing is enabled.
@@ -48,6 +48,23 @@ def _sub(args) -> str:
     return _name(args[1]) if len(args) > 1 else ""
 
 
+def _check_shape(name: str, args) -> None:
+    """Stream reads are allowed only in their bounded forms (ADR-0017)."""
+    if name in ("XRANGE", "XREVRANGE"):
+        if len(args) != 6 or _name_exact(args[4]) != "count":
+            raise CommandNotAllowed(f"{name} is allowed only with a COUNT limit")
+    elif name == "XINFO":
+        sub = _name_exact(args[1]) if len(args) > 1 else ""
+        if not ((sub in ("stream", "groups") and len(args) == 3) or (sub == "consumers" and len(args) == 4)):
+            raise CommandNotAllowed("XINFO is allowed only for STREAM, GROUPS and CONSUMERS")
+    elif name == "XPENDING" and len(args) > 3:            # three arguments is the summary form
+        rest = list(args[3:])
+        if _name_exact(rest[0]) == "idle":
+            rest = rest[2:]
+        if len(rest) not in (3, 4) or not str(rest[2] if not isinstance(rest[2], bytes) else rest[2].decode()).isdigit():
+            raise CommandNotAllowed("XPENDING is allowed only with a count limit")
+
+
 def check(command: str) -> None:
     """The read-only check (module level, kept for callers that have no Session)."""
     if command.upper() not in ALLOWED:
@@ -72,6 +89,7 @@ class CommandGate:
         """Raise CommandNotAllowed unless the command may be sent right now."""
         name = _name(args[0])
         if name in ALLOWED:
+            _check_shape(name, args)
             return
         if self._write and name in WRITE_ALLOWED:
             if name == "EVALSHA" and (len(args) < 2 or _name_exact(args[1]) not in self.pinned_scripts):
