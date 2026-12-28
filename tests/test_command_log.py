@@ -261,3 +261,11 @@ def test_presenter_toggle_and_close():
     p.on_toggle(); assert v.vis is True and v.focused
     p.on_close(); assert v.vis is False
     p.close(); log.begin(("GET", "x")); assert not sc.jobs
+
+
+def test_a_refresh_already_scheduled_does_nothing_after_close():
+    p, v, log, sc = mkp()
+    log.end(log.begin(("GET", "x")), True)
+    p.close()                                       # the panel is deleted right after this
+    sc.run()
+    assert v.rows == []

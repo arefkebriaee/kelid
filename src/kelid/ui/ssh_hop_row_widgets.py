@@ -26,6 +26,7 @@ class SshHopRow(QGroupBox):
         self.secret = QLineEdit(echoMode=QLineEdit.EchoMode.Password)
         self.remove = QPushButton("Remove")
         self.origin: int | None = None
+        self.saved = False
         browse = QPushButton("Browse…")
         browse.clicked.connect(self._browse)
         self._key_label, self._secret_label = QLabel("Key file"), QLabel("Password")
@@ -65,11 +66,12 @@ class SshHopRow(QGroupBox):
         self.secret.setText(h.secret)
         self.secret.setPlaceholderText("Saved in keychain. Leave empty to keep it" if h.saved else "")
         self.origin = h.origin
+        self.saved = h.saved
 
     def get_hop(self) -> SshHopForm:
         return SshHopForm(host=self.host.text(), port=self.port.text(), user=self.user.text(),
                           auth=self.auth.currentData() or "key", key_path=self.key.text(), secret=self.secret.text(),
-                          origin=self.origin)
+                          origin=self.origin, saved=self.saved)
 
     def show_auth(self, auth: str) -> None:
         self._key_label.setVisible(auth == "key")

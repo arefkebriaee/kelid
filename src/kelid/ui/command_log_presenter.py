@@ -57,6 +57,8 @@ class CommandLogPresenter:
 
     def _tick(self) -> None:
         self._scheduled = False
+        if self._closed:          # the panel may already be deleted
+            return
         self._log.acknowledge()
         self._refresh()
 

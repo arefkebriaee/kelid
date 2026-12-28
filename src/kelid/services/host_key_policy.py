@@ -49,8 +49,8 @@ class HostKeyPolicy:
             raise SshHostKeyChanged(
                 f"The SSH host key of {info.host}:{info.port} has changed. Stored: {old.key_type} {old.fingerprint} "
                 f"(trusted on {old.added}). Offered now: {info.key_type} {info.fingerprint}. Someone may be intercepting "
-                f"the connection. If the server was reinstalled on purpose, remove its line from {self._known.path} "
-                "and connect again.")
+                f"the connection. If the server was reinstalled on purpose, use Forget host key in the server's settings "
+                f"(it is kept in {self._known.path}) and connect again.")
         if self._prompter is None or not self._prompter(info):
             return False
         self._known.add(info.host, info.port, info.key_type, info.fingerprint)

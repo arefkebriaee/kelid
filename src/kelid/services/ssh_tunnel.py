@@ -255,8 +255,8 @@ async def _connect(hops: Sequence[SshHop], password_for: PasswordProvider | None
                 if pinned and isinstance(exc, asyncssh.KeyExchangeFailed):
                     # we only offered the key type already trusted for this host and the server would not use it
                     raise SshHostKeyChanged(f"The SSH server {hop.host}:{hop.port} no longer offers the host key type Kelid trusts "
-                                            "for it. If its key was replaced on purpose, remove its line from Kelid's known_hosts "
-                                            "file and connect again.") from None
+                                            "for it. If its key was replaced on purpose, use Forget host key in the server's "
+                                            "settings and connect again.") from None
                 if i > 0 and isinstance(exc, asyncssh.ChannelOpenError):
                     prev = hops[i - 1]
                     raise SshForwardRefused(f"The SSH server {prev.host}:{prev.port} would not connect on to "

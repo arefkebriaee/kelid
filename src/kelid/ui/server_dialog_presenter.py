@@ -350,7 +350,7 @@ class ServerDialogPresenter:
     def _on_test_done(self, result: object) -> None:
         self._set_busy(False)
         if isinstance(result, TestResult):
-            text = result.summary + (f"\nServer said: {result.detail}" if result.detail else "")
+            text = result.summary + (f"\nServer said: {result.detail}" if result.detail and result.detail not in result.summary else "")
             self._view.show_status(text, "ok" if result.ok else "error")
         else:  # the worker raised
             self._view.show_status(f"Test failed unexpectedly: {result}", "error")

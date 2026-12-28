@@ -311,3 +311,14 @@ def test_the_real_dialog_adds_edits_and_removes_jump_servers(tmp_path):
     assert not v._hop_rows[0].isEnabled() and not v.ssh_add.isEnabled()
     v.set_ssh_more([])
     v.show_field_errors({"ssh_more.0.host": "x"})            # no row, no crash
+
+
+def test_rebuilt_rows_keep_the_saved_secret_placeholder():
+    from PySide6.QtWidgets import QApplication
+    from kelid.ui.ssh_hop_row_widgets import SshHopRow
+    QApplication.instance() or QApplication([])
+    row = SshHopRow(2)
+    row.set_hop(SshHopForm(host="one", saved=True, origin=1))
+    again = SshHopRow(2)
+    again.set_hop(row.get_hop())                    # what adding or removing another row does
+    assert "keychain" in again.secret.placeholderText()
