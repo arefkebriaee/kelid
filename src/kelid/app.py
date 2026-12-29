@@ -38,6 +38,11 @@ from kelid.ui.conflict_dialog_view import ConflictDialogView
 from kelid.ui.edit_dialog_presenter import EditDialogPresenter
 from kelid.ui.edit_dialog_view import EditDialogView
 from kelid.ui.field_delete_flow import FieldDeleteFlow
+from kelid.ui.add_entry_dialog_presenter import AddEntryDialogPresenter
+from kelid.ui.add_entry_dialog_view import AddEntryDialogView
+from kelid.ui.publish_dialog_presenter import PublishDialogPresenter
+from kelid.ui.publish_dialog_view import PublishDialogView
+from kelid.ui.stream_write_flow import StreamWriteFlow
 from kelid.ui.bulk_delete_dialog_presenter import BulkDeletePresenter
 from kelid.ui.bulk_delete_dialog_view import BulkDeleteDialogView
 from kelid.services.console_session import ConsoleSession
@@ -111,8 +116,8 @@ def main() -> int:
         presenter.on_opened()
         view.exec()
 
-    def ask_confirm(spec: ConfirmSpec, on_accepted) -> None:
-        view = ConfirmDialogView(window)
+    def ask_confirm(spec: ConfirmSpec, on_accepted, parent=None) -> None:
+        view = ConfirmDialogView(parent or window)
         presenter = ConfirmDialogPresenter(view, spec, on_accepted)
         view.set_presenter(presenter)
         presenter.on_opened()
@@ -152,6 +157,17 @@ def main() -> int:
         def edit(request, on_done) -> None:
             if request.kind in ("hash_delete", "set_delete", "zset_delete", "list_delete"):
                 FieldDeleteFlow(session, watch, profile, preview, view.show_notice, on_done).start(request)
+                return
+            if request.kind in ("stream_delete", "stream_ack"):
+                StreamWriteFlow(session, watch, profile, preview, view.show_notice, on_done).start(request)
+                return
+            if request.kind == "stream_add":
+                av = AddEntryDialogView(window)
+                ap = AddEntryDialogPresenter(av, session, watch, profile, preview, request.key, request.loaded,
+                                             view.show_notice, on_done)
+                av.set_presenter(ap)
+                ap.on_opened()
+                av.exec()
                 return
             ev = EditDialogView(window)
             ep = EditDialogPresenter(ev, session, watch, profile, preview, ask_conflict, request, on_done)
@@ -209,7 +225,15 @@ def main() -> int:
                                protocol_provider=lambda: session.info.protocol if session.info else None,
                                endpoint_provider=session.tunnel_endpoint)
             pv = PubSubView()
-            pp = PubSubPresenter(pv, ps, profile, on_close=lambda: pubsubs.pop("view", None))
+
+            def publish(channel: bytes) -> None:
+                dv = PublishDialogView(pv)
+                asking = PreviewPolicy(profile, lambda s, a: ask_confirm(s, a, dv), store.upsert)
+                dp = PublishDialogPresenter(dv, session, watch, profile, asking, channel, view.show_notice)
+                dv.set_presenter(dp)
+                dp.on_opened()
+                dv.exec()
+            pp = PubSubPresenter(pv, ps, profile, on_close=lambda: pubsubs.pop("view", None), publish=publish)
             pv.set_presenter(pp)
             pubsubs["view"] = pv
             pp.on_opened()

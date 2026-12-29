@@ -102,8 +102,9 @@ or <i>no TTL</i>). Hover a key to see its full name.</li>
 <tr><td><b>list</b></td><td>Table of index / value (first 500 items).</td></tr>
 <tr><td><b>set</b></td><td>Table of members (up to 500).</td></tr>
 <tr><td><b>zset</b></td><td>Table of member / score, lowest score first (first 500).</td></tr>
-<tr><td><b>stream</b></td><td>Read only. Entries newest first, 100 per page, with a time range and IDs as dates; a summary; consumer groups, consumers and pending entries. Looking never changes a group.</td></tr>
+<tr><td><b>stream</b></td><td>Entries newest first, 100 per page, with a time range and IDs as dates; a summary; consumer groups, consumers and pending entries. Looking never changes a group. See <b>Stream changes</b> below the table.</td></tr>
 </table>
+<p><b>Stream changes.</b> <b>Add entry</b> appends to an existing stream; leave the ID empty for an automatic one. Trimming with MAXLEN or MINID removes old entries in the same step. <b>Delete</b> removes the selected entry. In a group's <b>Pending</b> view, select entries and press <b>Acknowledge</b>; an entry that another consumer claimed after you loaded the list is left alone.</p>
 <p>When a value is cut off, a note beside the header says how much is shown. Other types (modules, etc.) are not shown yet.</p>
 <ul>
 <li>Text is decoded as UTF-8. Bytes that are not valid text appear as escapes like <code>\\xff</code>. Right-to-left text
@@ -114,7 +115,7 @@ keys, only the last one you clicked is shown.</li>
 """),
     ("Pub/Sub", """
 <h2>Pub/Sub</h2>
-<p>The <b>Pub/Sub</b> button under the key list opens a window that listens on its own connection. Kelid does not publish.</p>
+<p>The <b>Pub/Sub</b> button under the key list opens a window that listens on its own connection.</p>
 <ul>
 <li>Choose <b>Channel</b> or <b>Pattern</b>, type the name and press <b>Subscribe</b>. Only messages published from then on arrive. Put quotes around a name to type escapes, as in <code>redis-cli</code>.</li>
 <li>The list keeps the newest 10,000 messages or 64 MiB, whichever comes first, and 64 KiB of each payload. Click a message to read it.</li>
@@ -122,13 +123,14 @@ keys, only the last one you clicked is shown.</li>
 <li><b>Dropped</b> counts messages that arrived faster than they could be shown. A message that matches two subscriptions is received twice.</li>
 <li>If the connection is lost, the list shows where. How many messages were lost cannot be known. Press <b>Resubscribe</b>; Kelid does not do it by itself. A server also disconnects a subscriber that reads too slowly.</li>
 <li>Closing the window ends every subscription.</li>
+<li><b>Publish…</b> sends a message to one channel. It is sent once: if the connection drops while sending, Kelid cannot tell whether it arrived and does not try again. On a prod server it is always confirmed first.</li>
 </ul>
 """),
     ("Safety", """
 <h2>Safety</h2>
 <ul>
 <li>Kelid sends only a fixed list of read commands and a fixed set of typed write commands (edit, create, rename,
-delete, expiry). Anything else is refused inside the app before it reaches the network.</li>
+delete, expiry, stream add, delete and acknowledge, publish). Anything else is refused inside the app before it reaches the network.</li>
 <li>Every edit is checked against what is stored right now. If someone else changed the value, you get a conflict
 dialog instead of a silent overwrite. A write is never sent twice; if the reply is lost, Kelid says the outcome is
 unknown and can check it.</li>
@@ -162,6 +164,11 @@ Use <i>prod</i> for production servers, so they always stand out.</li>
 <tr><td><b>→ / ←</b></td><td>Open / close a folder</td></tr>
 <tr><td><b>Enter, Space</b></td><td>Open or close the selected folder</td></tr>
 <tr><td><b>Ctrl+C</b></td><td>Copy the selected key's name</td></tr>
+<tr><td><b>Ctrl+Shift+N</b></td><td>Stream: add an entry (in the dialog: add a field)</td></tr>
+<tr><td><b>Ctrl+Delete</b></td><td>Stream: delete the selected entry (in the dialog: remove the field)</td></tr>
+<tr><td><b>Ctrl+Shift+A</b></td><td>Stream: acknowledge the selected pending entries</td></tr>
+<tr><td><b>Ctrl+M</b></td><td>Pub/Sub window: publish a message</td></tr>
+<tr><td><b>Ctrl+Return</b></td><td>Add or publish from its dialog</td></tr>
 </table>
 """),
     ("Troubleshooting", """

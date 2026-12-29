@@ -236,7 +236,30 @@ end
 return {'ok', deleted, gone, changed}
 """
 
-SCRIPTS: dict[str, bytes] = {"set_string_cas": SET_STRING_CAS, "hash_set_field": HASH_SET_FIELD,
+# KEYS[1] = stream; ARGV[1] = group; ARGV[2..] = id, consumer, deliveries triples. XACK ignores ownership, so an entry
+# that was claimed or redelivered since it was listed is left alone. Reply {"ok", acked, asked} | {"missing"} |
+# {"wrongtype", type} | {"nogroup"}. replicate_commands is for Redis 6.2, where XPENDING counts as non-deterministic.
+STREAM_ACK = b"""
+if redis.replicate_commands then redis.replicate_commands() end
+local t = redis.call('TYPE', KEYS[1]).ok
+if t == 'none' then return {'missing'} end
+if t ~= 'stream' then return {'wrongtype', t} end
+local acked, asked = 0, 0
+for i = 2, #ARGV, 3 do
+  local r = redis.pcall('XPENDING', KEYS[1], ARGV[1], ARGV[i], ARGV[i], 1)
+  if r.err then
+    if string.find(r.err, 'NOGROUP') then return {'nogroup'} end
+    return redis.error_reply(r.err)
+  end
+  asked = asked + 1
+  if #r == 1 and r[1][2] == ARGV[i + 1] and r[1][4] == tonumber(ARGV[i + 2]) then
+    acked = acked + redis.call('XACK', KEYS[1], ARGV[1], ARGV[i])
+  end
+end
+return {'ok', acked, asked}
+"""
+
+SCRIPTS: dict[str, bytes] = {"stream_ack": STREAM_ACK, "set_string_cas": SET_STRING_CAS, "hash_set_field": HASH_SET_FIELD,
                              "hash_del_field": HASH_DEL_FIELD, "create_hash": CREATE_HASH,
                              "set_add": SET_ADD, "set_rem": SET_REM, "zset_add": ZSET_ADD,
                              "zset_set_score": ZSET_SET_SCORE, "zset_rem": ZSET_REM,

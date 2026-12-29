@@ -11,6 +11,8 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QLabel, QLine
                                QSplitter, QStyledItemDelegate, QTableView, QToolButton, QWidget)
 
 from kelid.ui import theme
+from kelid.ui.add_entry_dialog_view import AddEntryDialogView
+from kelid.ui.publish_dialog_view import PublishDialogView
 from kelid.ui.browser_view import BrowserView
 from kelid.ui.command_log_view import CommandLogView
 from kelid.ui.confirm_dialog_view import ConfirmDialogView
@@ -146,6 +148,18 @@ def _views(app):
     ed.set_check_visible(True)
     ed.resize(*T.MIN_EDIT_DIALOG)
     out["edit"] = ed
+    ae = AddEntryDialogView()
+    ae.set_presenter(P())
+    ae.set_title("orders", "prod", "#D64545")
+    ae.set_fields(["type", "body"], 0)
+    ae.resize(*T.MIN_EDIT_DIALOG)
+    out["add_entry"] = ae
+    pb = PublishDialogView()
+    pb.set_presenter(P())
+    pb.set_identity("stage", "stage", "#F5B544")
+    pb.show_status("Delivered to 12 subscribers on this node.")
+    pb.resize(*T.MIN_EDIT_DIALOG)
+    out["publish"] = pb
     ud = UpdateDialogView()
     ud.set_presenter(P())
     ud.show_settings(True, "stable", True)

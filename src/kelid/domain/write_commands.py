@@ -444,9 +444,125 @@ class BulkDelete:
         return b"".join(len(k).to_bytes(4, "big") + k for k in self.keys)
 
 
+MAX_STREAM_FIELDS = 1000
+MAX_ACK = 500                     # one page of pending entries
+
+
+@dataclass(frozen=True)
+class Trim:
+    """Trimming done by the same XADD. ``approx`` may keep more than asked (the server frees whole nodes)."""
+    kind: str                       # MAXLEN | MINID
+    threshold: bytes
+    approx: bool = False
+
+    def __post_init__(self):
+        _bytes_all(self.threshold)
+        if self.kind not in ("MAXLEN", "MINID"):
+            raise ValueError("trim is MAXLEN or MINID")
+        if self.kind == "MAXLEN" and (not self.threshold.isdigit() or int(self.threshold) == 0):
+            raise ValueError("MAXLEN is a whole number above 0")
+        if self.kind == "MINID" and stream_id_problem(self.threshold, auto=False):
+            raise ValueError("MINID is an entry ID, for example 1712000000000-0")
+
+
+def stream_id_problem(raw: bytes, auto: bool = True) -> str:
+    """'' when ``raw`` is an ID the server can take: ms, ms-seq, and with ``auto`` also * and ms-*."""
+    if auto and raw == b"*":
+        return ""
+    ms, dash, seq = raw.partition(b"-")
+    ok = ms.isdigit() and int(ms) < 2 ** 64 and (not dash or (seq.isdigit() and int(seq) < 2 ** 64) or (auto and seq == b"*"))
+    return "" if ok else "An ID is milliseconds-sequence, for example 1712000000000-0."
+
+
+@dataclass(frozen=True)
+class StreamAdd:
+    """Append one entry (FR-STM-003). A stream that is gone is never created again (NOMKSTREAM). Field order and
+    repeated names are kept. ``after`` is the last ID seen before sending, to look for the entry after a lost reply."""
+    key: bytes
+    fields: tuple[tuple[bytes, bytes], ...]
+    entry_id: bytes = b"*"
+    trim: Trim | None = None
+    after: bytes = b"0"
+    mode = "stream-add"
+
+    def __post_init__(self):
+        if not self.fields or len(self.fields) > MAX_STREAM_FIELDS:
+            raise ValueError(f"an entry needs 1 to {MAX_STREAM_FIELDS} fields")
+        _bytes_all(self.key, self.entry_id, self.after, *(x for p in self.fields for x in p))
+        if stream_id_problem(self.entry_id):
+            raise ValueError(stream_id_problem(self.entry_id))
+
+    @property
+    def value(self) -> bytes:
+        return b"".join(len(x).to_bytes(4, "big") + x for p in self.fields for x in p)
+
+
+@dataclass(frozen=True)
+class StreamDelete:
+    """Delete one entry (FR-STM-004). Entries never change, so there is nothing to compare first."""
+    key: bytes
+    entry_id: bytes
+    mode = "stream-del"
+    value = b""
+
+    def __post_init__(self):
+        _bytes_all(self.key, self.entry_id)
+        if stream_id_problem(self.entry_id, auto=False):
+            raise ValueError(stream_id_problem(self.entry_id, auto=False))
+
+    @property
+    def field(self) -> bytes:
+        return self.entry_id
+
+
+@dataclass(frozen=True)
+class StreamAck:
+    """Acknowledge entries of one group (FR-STM-009), each only if it still has the owner and delivery count that
+    were listed. ``rows``: (entry ID, consumer, deliveries)."""
+    key: bytes
+    group: bytes
+    rows: tuple[tuple[bytes, bytes, int], ...]
+    mode = "stream-ack"
+
+    def __post_init__(self):
+        if not self.rows or len(self.rows) > MAX_ACK:
+            raise ValueError(f"acknowledge 1 to {MAX_ACK} entries at a time")
+        _bytes_all(self.key, self.group, *(x for i, c, _ in self.rows for x in (i, c)))
+
+    @property
+    def field(self) -> bytes:
+        return self.group
+
+    @property
+    def value(self) -> bytes:
+        return b" ".join(i for i, _, _ in self.rows)
+
+
+@dataclass(frozen=True)
+class Publish:
+    """PUBLISH (FR-PUB-003). An empty message is allowed."""
+    channel: bytes
+    payload: bytes
+    mode = "publish"
+
+    def __post_init__(self):
+        _bytes_all(self.channel, self.payload)
+        if not self.channel:
+            raise ValueError("a channel name is needed")
+
+    @property
+    def key(self) -> bytes:                       # what the audit line names
+        return self.channel
+
+    @property
+    def value(self) -> bytes:
+        return self.payload
+
+
 WriteCommand = (SetString | SaveString | HashSetField | HashDelField | CreateHash | SetAdd | SetRemove | ZsetAdd
                 | ZsetSetScore | ZsetRemove | CreateSet | CreateZset | ListSet | ListRemove | ListInsert | ListPush
-                | CreateList | KeyDelete | KeyRename | KeyTtl | KeyCopy | BulkDelete)
+                | CreateList | KeyDelete | KeyRename | KeyTtl | KeyCopy | BulkDelete
+                | StreamAdd | StreamDelete | StreamAck | Publish)
 
 
 @dataclass(frozen=True)
@@ -480,6 +596,24 @@ def plan(cmd: WriteCommand) -> WritePlan:
         return WritePlan((step,), "Save string value",  False,
                          "Runs the pinned compare-and-set script: SET key <new value> KEEPTTL, only if the stored "
                          "value is still exactly the one you loaded. The TTL is kept.")
+    if isinstance(cmd, StreamAdd):
+        step = [b"XADD", cmd.key, b"NOMKSTREAM"]
+        t = cmd.trim
+        if t is not None:
+            step += [t.kind.encode(), b"~" if t.approx else b"=", t.threshold]
+        step += [cmd.entry_id, *(x for p in cmd.fields for x in p)]
+        note = "Adds one entry. It is not created again if the stream is gone."
+        if t is not None:
+            what = f"to about {t.threshold.decode()} entries" if t.kind == "MAXLEN" else f"of entries older than {t.threshold.decode()}"
+            note = (f"Adds one entry and trims the stream {what}"
+                    + (" (approximate: may keep more)" if t.approx else "") + ". Trimmed entries cannot be restored.")
+        return WritePlan((tuple(step),), "Add stream entry and trim" if t else "Add stream entry", t is not None, note)
+    if isinstance(cmd, StreamDelete):
+        return WritePlan(((b"XDEL", cmd.key, cmd.entry_id),), "Delete stream entry", True,
+                         "Removes the entry; this cannot be undone. A group that has it pending keeps the pending reference.")
+    if isinstance(cmd, Publish):
+        return WritePlan(((b"PUBLISH", cmd.channel, cmd.payload),), "Publish message", False,
+                         "Subscribers receive it at once. It is not stored and cannot be recalled.")
     from kelid.domain import scripts as sc
 
     def evalsha(body: bytes, *args: bytes) -> tuple:
@@ -534,6 +668,12 @@ def plan(cmd: WriteCommand) -> WritePlan:
                          "does not exist.")
     def sha(b: bytes) -> bytes:
         return hashlib.sha1(b).hexdigest().encode()
+
+    if isinstance(cmd, StreamAck):
+        flat = [x for i, c, n in cmd.rows for x in (i, c, str(n).encode())]
+        return WritePlan((evalsha(sc.STREAM_ACK, cmd.group, *flat),), "Acknowledge pending entries", True,
+                         "Runs the pinned script: XACK for each entry, only if it still has the consumer and delivery count "
+                         "you saw. Acknowledged entries leave the pending list and are not redelivered.")
 
     if isinstance(cmd, ListSet):
         guard = (str(cmd.index).encode(), str(cmd.total).encode(), sha(cmd.loaded))

@@ -152,6 +152,7 @@ PINNED_DIGESTS = {
     "key_ttl": "e9f260597af8ac14ae1db219972892ee407a87da",
     "key_copy": "c4a2a7bb6d348f3dd5150042d59a37af53f022cb",
     "keys_unlink": "9d3bcb36ae6bb021edd07db133b52b2439f9faa5",
+    "stream_ack": "3a4a54d7298436a8b9bc1af92d34f952e88b96ea",
 }
 
 

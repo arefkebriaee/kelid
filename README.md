@@ -2,7 +2,7 @@
 
 > A desktop client for Redis and Valkey that shows you what is really stored, and changes only what you ask it to.
 
-**Status: beta, published as pre-releases.** The editing features are complete. The 0.9.x builds are on the [Releases page](https://github.com/arefkebriaee/kelid/releases) as pre-releases while Kelid is tried for 30 days on real servers before a stable release. You can browse, create and edit keys of the five core types (string, hash, list, set, sorted set), rename, duplicate, set expiry, delete one key or many by pattern, and run any command in a console that asks before dangerous ones. Version 0.9.3 adds a read-only stream viewer, a Pub/Sub viewer and SSH tunnels. The test suite passes against Redis 7.2, 7.4 and 8.0 and Valkey 8 and 9, including values of 100 MB and collections of a million members. Every server is writable, so point Kelid at data you can afford to lose. Not built yet: stream editing, publishing messages and platforms other than Ubuntu. Expect rough edges.
+**Status: beta, published as pre-releases.** The editing features are complete. The 0.9.x builds are on the [Releases page](https://github.com/arefkebriaee/kelid/releases) as pre-releases while Kelid is tried for 30 days on real servers before a stable release. You can browse, create and edit keys of the five core types (string, hash, list, set, sorted set), rename, duplicate, set expiry, delete one key or many by pattern, and run any command in a console that asks before dangerous ones. Version 0.9.3 adds a stream viewer, a Pub/Sub viewer and SSH tunnels; adding, deleting and acknowledging stream entries and publishing messages are in the source and not yet in a release. The test suite passes against Redis 7.2, 7.4 and 8.0 and Valkey 8 and 9, including values of 100 MB and collections of a million members. Every server is writable, so point Kelid at data you can afford to lose. Not built yet: stream trimming on its own, consumer-group management and platforms other than Ubuntu. Expect rough edges.
 
 Kelid is an independent project. It is not affiliated with Redis Ltd. or the Valkey project.
 
@@ -12,12 +12,13 @@ Kelid is an independent project. It is not affiliated with Redis Ltd. or the Val
 - Browse keys with `SCAN` (never `KEYS`) as a tree or a flat list, with filter, type filters, sorting and all databases.
 - View string, hash, list, set and sorted-set values as Raw, Text, Hex or JSON. Large values load in chunks and collections load in pages of 500 rows.
 - The JSON view keeps number formatting (`12345678901234567890` and `1.10` are shown as stored), key order and duplicate keys, and reports errors with a line and column.
-- Read streams: entries, consumer groups, pending entries and consumers, without changing anything.
+- Read streams: entries, consumer groups, pending entries and consumers. Looking never changes a group.
+- Add a stream entry (with optional `MAXLEN` or `MINID` trimming), delete an entry and acknowledge pending entries. Acknowledging skips any entry that another consumer claimed in the meantime.
 - Persian and other right-to-left text is displayed in the correct visual order. The interface itself is English only.
 - Create and edit keys of the five core types. Edit a string, or add, change and remove hash fields and list, set and sorted-set members. Rename, duplicate, set or clear the expiry, and delete a key.
 - Delete many keys at once by a glob pattern: Kelid lists the matches first and deletes only after you confirm.
 - Run any command in a console that has its own connection and is separate from the browser. It formats replies like `redis-cli`, keeps a masked history per server and asks before dangerous commands.
-- Watch Pub/Sub channels and patterns in a separate window: a message list with pause, clear and filters, and the payload as Raw, Text, JSON or Hex. It shows how many messages it had to drop and where the connection was lost. It does not publish.
+- Watch Pub/Sub channels and patterns in a separate window: a message list with pause, clear and filters, and the payload as Raw, Text, JSON or Hex. It shows how many messages it had to drop and where the connection was lost. You can publish a message from the same window; on a prod server it is always confirmed first.
 - Reconnects automatically with backoff when the server goes away.
 - Reach a server through an SSH tunnel: log in with a key file and passphrase, the SSH agent or a password, through up to four jump servers. Kelid asks you to trust each SSH server's key the first time, refuses a changed key, keeps its own `known_hosts` file and never reads `~/.ssh`. Passphrases and passwords are kept only in the keyring. The console shares the tunnel.
 - Shows a command log of every command Kelid sends, and keeps a local audit log of writes.

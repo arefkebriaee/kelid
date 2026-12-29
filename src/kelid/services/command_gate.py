@@ -21,6 +21,7 @@ ALLOWED = frozenset({
 # Rename / delete / TTL edit (R2-A rest) are added with their slice.
 WRITE_ALLOWED = frozenset({
     "SET", "HSET", "HDEL", "LPUSH", "RPUSH", "LINSERT", "LSET", "LREM", "SADD", "SREM", "ZADD", "ZREM",
+    "XADD", "XDEL", "PUBLISH",        # stream and Pub/Sub writes (V1-B, V1-C), shapes limited by _check_write_shape
     "WATCH", "UNWATCH", "MULTI", "EXEC", "DISCARD",
     "EVALSHA", "EVAL",               # only for a pinned script, see CommandGate.check
     # reads the compare-and-set path needs
@@ -65,6 +66,14 @@ def _check_shape(name: str, args) -> None:
             raise CommandNotAllowed("XPENDING is allowed only with a count limit")
 
 
+def _check_write_shape(name: str, args) -> None:
+    """XADD never creates a stream, XDEL removes one entry per command, PUBLISH is channel and message."""
+    if name == "XADD" and (len(args) < 6 or _name_exact(args[2]) != "nomkstream"):
+        raise CommandNotAllowed("XADD is allowed only with NOMKSTREAM")
+    if name in ("XDEL", "PUBLISH") and len(args) != 3:
+        raise CommandNotAllowed(f"{name} is allowed only with two arguments")
+
+
 def check(command: str) -> None:
     """The read-only check (module level, kept for callers that have no Session)."""
     if command.upper() not in ALLOWED:
@@ -92,6 +101,7 @@ class CommandGate:
             _check_shape(name, args)
             return
         if self._write and name in WRITE_ALLOWED:
+            _check_write_shape(name, args)
             if name == "EVALSHA" and (len(args) < 2 or _name_exact(args[1]) not in self.pinned_scripts):
                 raise CommandNotAllowed("EVALSHA is allowed only for a pinned script")
             if name == "EVAL" and (len(args) < 2 or not isinstance(args[1], (bytes, bytearray))

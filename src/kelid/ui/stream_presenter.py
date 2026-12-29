@@ -12,6 +12,7 @@ from kelid.domain.decoders import (REGISTRY, DecodeOptions, HexDecoder, escape_b
 from kelid.domain.format import human_size
 from kelid.domain.jsonview import format_json
 from kelid.services.connection_tester import classify_error
+from kelid.ui.edit_targets import EditRequest
 from kelid.services.stream_reads import MAX_GROUP_ROWS
 
 Watch = Callable[[object, Callable[[object], None]], None]
@@ -25,6 +26,7 @@ VIEW_BYTES = 1 << 20          # the value box shows the first MiB of a field
 
 class StreamView(Protocol):
     def set_tab(self, name: str) -> None: ...
+    def set_write_actions(self, add: bool, delete_shown: bool, delete: bool, marked: int) -> None: ...
     def set_notice(self, text: str) -> None: ...
     def show_entries(self, rows: list[list[str]], raw_ids: list[str]) -> None: ...
     def select_entry(self, row: int) -> None: ...
@@ -88,6 +90,7 @@ class StreamPresenter:
         self._available = True
         self._tokens: dict[str, int] = {}
         self._dates = False
+        self._edit_host = None            # edit_host(EditRequest): opens the add dialog or the delete / ack flow
         self._clear_state()
 
     def _clear_state(self) -> None:
@@ -110,6 +113,7 @@ class StreamPresenter:
         self._pending_starts: list[st.StreamId | None] = [None]
         self._pending_page = st.PendingPage((), None)
         self._pending_total: int | None = None
+        self._marked: list[int] = []        # pending rows selected for Acknowledge
 
     # ---- called by the value panel presenter -------------------------------
     def open(self, key: bytes) -> None:
@@ -121,6 +125,7 @@ class StreamPresenter:
         self._view.set_notice("")
         self._view.set_tab("entries")
         self._view.show_group("")
+        self._update_actions()
         self._load_entries()
 
     def reload(self) -> None:
@@ -144,6 +149,44 @@ class StreamPresenter:
 
     def set_available(self, available: bool) -> None:
         self._available = available
+        self._update_actions()
+
+    # ---- writes: the dialogs and flows live elsewhere ------------------------------------
+    def set_edit_host(self, host) -> None:
+        self._edit_host = host
+        self._update_actions()
+
+    def _can_write(self) -> bool:
+        return bool(self._key) and self._available and self._edit_host is not None
+
+    def _update_actions(self) -> None:
+        can = self._can_write()
+        entries = self._tab == "entries"
+        marked = len(self._marked) if self._group is not None and self._group_tab == "pending" else 0
+        self._view.set_write_actions(can and not self._page.missing, entries,
+                                     can and entries and self._detail["entries"].entry is not None,
+                                     marked if can else 0)
+
+    def on_add_entry(self) -> None:
+        if self._can_write() and not self._page.missing:
+            newest = str(self._page.entries[0].id).encode() if self._page.entries else b"0"
+            self._edit_host(EditRequest("stream_add", self._key, loaded=newest))
+
+    def on_delete_entry(self) -> None:
+        entry = self._detail["entries"].entry
+        if self._can_write() and self._tab == "entries" and entry is not None:
+            self._edit_host(EditRequest("stream_delete", self._key, str(entry.id).encode()))
+
+    def on_pending_marked(self, rows: list[int]) -> None:
+        self._marked = [r for r in rows if 0 <= r < len(self._pending_page.rows)]
+        self._update_actions()
+
+    def on_acknowledge(self) -> None:
+        if not (self._can_write() and self._group is not None and self._group_tab == "pending" and self._marked):
+            return
+        picked = [self._pending_page.rows[r] for r in self._marked]
+        self._edit_host(EditRequest("stream_ack", self._key, self._group,
+                                    rows=tuple((str(p.id).encode(), p.consumer, p.deliveries) for p in picked)))
 
     # ---- requests -----------------------------------------------------------
     def _ask(self, area: str, make_future: Callable[[], object], done: Callable[[object], None]) -> None:
@@ -184,6 +227,7 @@ class StreamPresenter:
         self._tab = name
         self._view.set_tab(name)
         self._view.set_notice("")
+        self._update_actions()
         if name == "summary":
             self._load_summary()
         elif name == "groups" and self._group is None:
@@ -280,6 +324,8 @@ class StreamPresenter:
         d = self._detail[where]
         same = d.entry is not None and entry is not None and d.entry.id == entry.id
         d.entry, d.field = entry, d.field if same and d.field < len(entry.fields) else 0
+        if where == "entries":
+            self._update_actions()
         if entry is None:
             self._view.show_fields(where, [], note)
             self._view.show_value(where, "", "text")
@@ -373,6 +419,8 @@ class StreamPresenter:
         for area in ("consumers", "pending_summary", "pending", "pending_entry"):
             self._tokens[area] = self._tokens.get(area, 0) + 1
         self._group = None
+        self._marked = []
+        self._update_actions()
         self._view.show_group("")
         self._load_groups()
 
@@ -380,6 +428,7 @@ class StreamPresenter:
         if self._group is None:
             return
         self._group_tab = name
+        self._update_actions()
         self._view.set_group_tab(name)
         self._view.set_notice("")
         self._load_group()
@@ -459,6 +508,8 @@ class StreamPresenter:
 
     def _render_pending(self) -> None:
         rows = self._pending_page.rows
+        self._marked = []                       # the table is refilled: nothing stays selected
+        self._update_actions()
         first = len(self._pending_starts) == 1
         left = f"{len(rows):,} shown · page {len(self._pending_starts)}" if rows else "No pending entries"
         self._view.show_pending([[r.id.utc_text() if self._dates else str(r.id), _cell(r.consumer),

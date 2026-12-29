@@ -35,6 +35,7 @@ class PubSubView(Protocol):
     def set_footer(self, text: str) -> None: ...
     def set_banner(self, text: str, action: str) -> None: ...                     # "" hides it
     def set_paused(self, paused: bool) -> None: ...
+    def set_publish_available(self, on: bool) -> None: ...
     def show_detail(self, meta: str, text: str, mode: str) -> None: ...           # mode "" : nothing selected
     def clear_name_input(self) -> None: ...
     def clear_filter_inputs(self) -> None: ...
@@ -61,10 +62,12 @@ def cell(m: Message, column: int) -> str:
 
 class PubSubPresenter:
     def __init__(self, view: PubSubView, session, profile: ConnectionProfile, log: MessageLog | None = None,
-                 clock: Callable[[], float] = time.monotonic, on_close: Callable[[], None] | None = None):
+                 clock: Callable[[], float] = time.monotonic, on_close: Callable[[], None] | None = None,
+                 publish: Callable[[bytes], None] | None = None):
         self._view, self._session, self._profile = view, session, profile
         self._log = log or MessageLog()
         self._clock, self._on_close = clock, on_close
+        self._publish = publish                             # opens the publish dialog with this channel
         self._subs: dict[tuple[str, bytes], str] = {}       # (kind, name) -> pending | active | lost
         self._selected_sub = -1
         self._patterns: list[bytes] = []
@@ -84,6 +87,7 @@ class PubSubPresenter:
         self._view.set_row_formatter(cell)
         self._view.set_pattern_choices(self._pattern_labels(), 0)
         self._view.set_paused(False)
+        self._view.set_publish_available(self._publish is not None)
         self._view.set_banner("", "")
         self._view.show_detail("", "", "")
         self._refresh_subs()
@@ -283,6 +287,15 @@ class PubSubPresenter:
         if not self._log.holds(m):
             meta += " · no longer in the log"
         self._view.show_detail(meta, text, mode)
+
+    def on_publish(self) -> None:
+        if self._publish is None or self._closed:
+            return
+        channel = self._current.channel if self._current is not None else b""
+        keys = list(self._subs)
+        if not channel and 0 <= self._selected_sub < len(keys) and keys[self._selected_sub][0] == CHANNEL:
+            channel = keys[self._selected_sub][1]               # never a pattern: it is not a channel name
+        self._publish(channel)
 
     # ---- status ------------------------------------------------------------------------------------------
     def _refresh_counts(self) -> bool:

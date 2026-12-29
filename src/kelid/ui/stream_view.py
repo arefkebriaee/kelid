@@ -5,8 +5,8 @@ Stream data is untrusted, so it is only ever set as plain text.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QSplitter,
+from PySide6.QtGui import QAction, QKeySequence, QShortcut
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QSplitter,
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from kelid.ui import theme
@@ -66,7 +66,21 @@ class StreamView(QWidget):
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(theme.GAP_S)
-        col.addLayout(_row(*self.tab_buttons.values(), None))
+        self.add_btn = button("Add entry", "segBtn", "Add a stream entry (Ctrl+Shift+N)")
+        self.add_btn.setToolTip("Add a stream entry (Ctrl+Shift+N)")
+        self.add_btn.clicked.connect(lambda: self.presenter.on_add_entry())
+        self.delete_btn = button("Delete", "segBtn", "Delete the selected entry (Ctrl+Delete)")
+        self.delete_btn.setToolTip("Delete the selected entry (Ctrl+Delete)")
+        self.delete_btn.clicked.connect(lambda: self.presenter.on_delete_entry())
+        col.addLayout(_row(*self.tab_buttons.values(), None, self.add_btn, self.delete_btn))
+        remove = QAction("Delete entry", self.entries)
+        remove.triggered.connect(self.delete_btn.click)
+        self.entries.addAction(remove)
+        self.entries.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
+        for sequence, target in (("Ctrl+Shift+N", "add_btn"), ("Ctrl+Delete", "delete_btn"), ("Ctrl+Shift+A", "ack_btn")):
+            shortcut = QShortcut(QKeySequence(sequence), self)
+            shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            shortcut.activated.connect(getattr(self, target).click)
         col.addWidget(self.notice)
         col.addWidget(self.pages, 1)
         plain_labels(self)
@@ -178,6 +192,12 @@ class StreamView(QWidget):
         self.pending = data_table("Pending entries", ["ID", "Consumer", "Idle", "Deliveries"])
         self.pending.currentCellChanged.connect(
             lambda row, *_: self.presenter.on_pending_selected(row) if row >= 0 else None)
+        self.pending.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.pending.itemSelectionChanged.connect(lambda: self.presenter.on_pending_marked(
+            sorted({i.row() for i in self.pending.selectedIndexes()})))
+        self.ack_btn = button("Acknowledge", "pageBtn", "Acknowledge the selected entries (Ctrl+Shift+A)")
+        self.ack_btn.setToolTip("Acknowledge the selected entries (Ctrl+Shift+A)")
+        self.ack_btn.clicked.connect(lambda: self.presenter.on_acknowledge())
         self.pending_detail = FieldDetail("pending")
         pending_split = QSplitter(Qt.Orientation.Vertical)
         pending_split.addWidget(self.pending)
@@ -192,7 +212,7 @@ class StreamView(QWidget):
         self.pending_next.clicked.connect(lambda: self.presenter.on_pending_next())
         self.pending_page = _page(self.pending_summary,
                                   _row(self.consumer_box, self.idle, apply, stretch=self.consumer_box), pending_split,
-                                  _row(self.pending_left, self.pending_prev, self.pending_next,
+                                  _row(self.pending_left, self.ack_btn, self.pending_prev, self.pending_next,
                                        stretch=self.pending_left))
         self.group_pages = QStackedWidget()
         self.group_pages.addWidget(self.consumers_page)
@@ -236,6 +256,13 @@ class StreamView(QWidget):
         for n, b in self.tab_buttons.items():
             b.setChecked(n == name)
         self.pages.setCurrentIndex(TABS.index(name))
+
+    def set_write_actions(self, add: bool, delete_shown: bool, delete: bool, marked: int) -> None:
+        self.add_btn.setEnabled(add)
+        self.delete_btn.setVisible(delete_shown)
+        self.delete_btn.setEnabled(delete)
+        self.ack_btn.setText(f"Acknowledge ({marked:,})" if marked else "Acknowledge")
+        self.ack_btn.setEnabled(marked > 0)
 
     def set_notice(self, text: str) -> None:
         self.notice.setText(text)

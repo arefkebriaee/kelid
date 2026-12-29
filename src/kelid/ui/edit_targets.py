@@ -15,11 +15,12 @@ from kelid.domain.write_commands import (CreateHash, CreateList, CreateSet, Crea
 
 @dataclass(frozen=True)
 class EditRequest:
-    kind: str                       # string | hash_field | hash_add | hash_delete | set_add | set_delete | zset_add | zset_score | zset_delete | list_add | list_edit | list_delete | create
+    kind: str                       # string | hash_field | hash_add | hash_delete | set_add | set_delete | zset_add | zset_score | zset_delete | list_add | list_edit | list_delete | stream_add | stream_delete | stream_ack | create
     key: bytes | None = None
     field: bytes | None = None
     loaded: bytes | None = None
     total: int | None = None        # member / element count as loaded (list edits pin it; *_delete warns on the last one)
+    rows: tuple = ()                # stream_ack: (entry ID, consumer, deliveries); field is the group
 
 
 class StringTarget:

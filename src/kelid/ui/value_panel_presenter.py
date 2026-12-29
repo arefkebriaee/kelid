@@ -77,6 +77,7 @@ class ValuePanelPresenter:
         if hasattr(stream_view, "set_presenter"):
             self._stream = StreamPresenter(stream_view, session, watch)
             stream_view.set_presenter(self._stream)
+            self._stream.set_edit_host(lambda request: self._edit_host and self._edit_host(request))
         self._reset()
 
     def _reset(self) -> None:

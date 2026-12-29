@@ -104,6 +104,7 @@ class PubSubView(QWidget):
         self.subscribe_btn = _button("Subscribe", "Start receiving messages", "primary")
         self.pause_btn = _button("Pause", "Freeze the list; messages are still received (Ctrl+P)", "segBtn", True)
         self.clear_btn = _button("Clear", "Empty the list and reset the counts (Ctrl+Shift+K)")
+        self.publish_btn = _button("Publish…", "Publish a message to a channel (Ctrl+M)")
         self.state = _quiet(QLabel(objectName="muted"))
 
         self.banner = QWidget(objectName="reconnectBanner")
@@ -227,6 +228,8 @@ class PubSubView(QWidget):
         row.addWidget(self.subscribe_btn)
         row.addWidget(self.pause_btn)
         row.addWidget(self.clear_btn)
+        row.addSpacing(theme.GAP_M)
+        row.addWidget(self.publish_btn)
         self.footer = _quiet(QLabel(objectName="muted"))
         bottom = QHBoxLayout()
         bottom.addWidget(self.state, 3)
@@ -243,6 +246,7 @@ class PubSubView(QWidget):
 
         self.subscribe_btn.clicked.connect(self._submit)
         self.name.returnPressed.connect(self._submit)
+        self.publish_btn.clicked.connect(lambda: self.presenter.on_publish())
         self.kind.currentIndexChanged.connect(
             lambda i: self.name.setPlaceholderText("Pattern, e.g. user:*" if i else "Channel name"))
         self.pause_btn.toggled.connect(lambda on: self.presenter.on_pause_toggled(on))
@@ -266,6 +270,7 @@ class PubSubView(QWidget):
         key("Ctrl+F", self.text_filter.setFocus)
         key("Ctrl+P", self.pause_btn.toggle)
         key("Ctrl+Shift+K", self.clear_btn.click)
+        key("Ctrl+M", self.publish_btn.click)
         key("Ctrl+W", self.close)
         key("Ctrl+End", self.table.scrollToBottom)
         key("Delete", self.unsub_btn.click, self.subs, Qt.ShortcutContext.WidgetShortcut)
@@ -388,6 +393,9 @@ class PubSubView(QWidget):
         self.banner_btn.setText(action)
         self.banner_btn.setVisible(bool(action))
         self.banner.setVisible(bool(text))
+
+    def set_publish_available(self, on: bool) -> None:
+        self.publish_btn.setVisible(on)
 
     def set_paused(self, paused: bool) -> None:
         self.pause_btn.blockSignals(True)

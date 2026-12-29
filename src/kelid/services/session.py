@@ -17,7 +17,7 @@ from kelid.services import command_gate
 from kelid.domain import write_results as wr
 from kelid.domain.write_commands import (CreateHash, CreateList, CreateSet, CreateZset, HashDelField, HashSetField, ListInsert,
                                          BulkDelete, KeyCopy, KeyDelete, KeyRename, KeyTtl, ListPush, ListRemove, ListSet, SaveString, SetAdd, SetRemove, SetString, WriteCommand, ZsetAdd, ZsetRemove, ZsetSetScore,
-                                         plan as write_plan)
+                                         Publish, StreamAck, StreamAdd, StreamDelete, plan as write_plan)
 from kelid.services.audit_log import AuditSink, NullAudit, audit_line
 from kelid.services.command_log import CommandLog
 from kelid.domain import scripts
@@ -352,7 +352,7 @@ class Session:
         except command_gate.CommandNotAllowed as exc:
             return wr.NotSent(op, str(exc))
         except redis.exceptions.ResponseError as exc:
-            return wr.Rejected(op, wr.error_code(str(exc)), str(exc))
+            return wr.Rejected(op, wr.error_code(str(exc), type(exc).__name__), str(exc))
         except BaseException as exc:
             if not is_connection_loss(exc):
                 raise
@@ -360,10 +360,17 @@ class Session:
             self._on_loss(exc, epoch)
             if not sent:
                 return wr.NotSent(op, f"Connection lost before the command was sent: {exc}")
-            self.ledger.mark_unknown(op, cmd)
+            if not isinstance(cmd, Publish):             # nothing on the server says whether a message went out
+                self.ledger.mark_unknown(op, cmd)
             return wr.OutcomeUnknown(op, epoch, str(exc))
         if isinstance(cmd, SetString) and cmd.mode == "create" and reply is None:
             return wr.Exists(op)
+        if isinstance(cmd, StreamAdd):                     # nil: NOMKSTREAM and the stream is gone
+            return wr.Missing(op) if reply is None else wr.EntryAdded(op, bytes(reply))
+        if isinstance(cmd, StreamDelete):
+            return wr.EntryDeleted(op, int(reply))
+        if isinstance(cmd, Publish):
+            return wr.Published(op, int(reply))
         if not isinstance(cmd, SetString):
             return self._script_result(op, reply, cmd)
         return wr.Applied(op)
@@ -383,7 +390,11 @@ class Session:
     @staticmethod
     def _script_result(op: int, reply, cmd=None) -> wr.WriteResult:
         tag = bytes(reply[0]).decode("ascii", "replace") if reply else ""
+        if tag == "nogroup":
+            return wr.GroupMissing(op)
         if tag == "ok":
+            if isinstance(cmd, StreamAck):
+                return wr.AckDone(op, int(reply[1]), int(reply[2]))
             if isinstance(cmd, BulkDelete):
                 return wr.BulkDone(op, int(reply[1]), int(reply[2]), int(reply[3]))
             if isinstance(cmd, (HashDelField, SetRemove, ZsetRemove, ListRemove)):
@@ -482,8 +493,29 @@ class Session:
             return "matches_new" if at(end) == cmd.value else "different"
         return "matches_old" if n == cmd.total else "different"
 
+    def _probe_stream(self, cmd) -> str:
+        """'matches_new': the write shows on the server; 'matches_old': it does not; 'different': partly or unclear."""
+        x = self._exec
+
+        def entries(lo: bytes, hi: bytes, count: int, rev: bool = False) -> list:
+            raw = x("XREVRANGE", cmd.key, hi, lo, "COUNT", count) if rev else x("XRANGE", cmd.key, lo, hi, "COUNT", count)
+            return [(bytes(i), tuple(bytes(v) for v in flat)) for i, flat in raw]
+        if isinstance(cmd, StreamDelete):
+            return "matches_old" if entries(cmd.entry_id, cmd.entry_id, 1) else "matches_new"
+        if isinstance(cmd, StreamAck):
+            left = sum(1 for i, _, _ in cmd.rows if x("XPENDING", cmd.key, cmd.group, i, i, 1))
+            return "matches_new" if not left else "matches_old" if left == len(cmd.rows) else "different"
+        want = tuple(v for p in cmd.fields for v in p)
+        if cmd.entry_id != b"*" and not cmd.entry_id.endswith(b"*"):
+            found = entries(cmd.entry_id, cmd.entry_id, 1)
+            return "matches_old" if not found else "matches_new" if found[0][1] == want else "different"
+        newest = entries(cmd.after, b"+", 100, rev=True)               # an automatic ID: look for an equal entry since then
+        return "matches_new" if any(f == want and i != cmd.after for i, f in newest) else "matches_old"
+
     def _probe(self, cmd) -> str:
         x = self._exec
+        if isinstance(cmd, (StreamAdd, StreamDelete, StreamAck)):
+            return self._probe_stream(cmd)
         if isinstance(cmd, (HashSetField, HashDelField)):
             if not int(x("EXISTS", cmd.key)):
                 return "matches_new" if isinstance(cmd, HashDelField) else "different"
