@@ -3,12 +3,13 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                               QPlainTextEdit, QPushButton, QSplitter,
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit,
+                               QPlainTextEdit, QPushButton, 
                                QVBoxLayout, QWidget)
 
 from kelid.ui import theme
 from kelid.ui.layout import style_combo
+from kelid.ui.stream_widgets import data_table, fill_table
 
 
 class AddEntryDialogView(QDialog):
@@ -18,10 +19,11 @@ class AddEntryDialogView(QDialog):
         self.setModal(True)
         self.setWindowTitle("Add stream entry")
         self.setMinimumSize(*theme.MIN_EDIT_DIALOG)
+        self.resize(theme.MIN_EDIT_DIALOG[0], 560)     # room for a few fields above the value
         self.env = QLabel(objectName="envPill")
         self.key_label = QLabel(objectName="valueName")
         self.key_label.setTextFormat(Qt.TextFormat.PlainText)
-        self.id_edit = QLineEdit(placeholderText="ID: automatic")
+        self.id_edit = QLineEdit(objectName="shortEdit", placeholderText="ID: auto")
         self.id_edit.setAccessibleName("Entry ID (empty for automatic)")
         self.trim = style_combo(QComboBox())
         self.trim.addItems(["No trimming", "Trim: MAXLEN", "Trim: MINID"])
@@ -30,12 +32,12 @@ class AddEntryDialogView(QDialog):
         self.trim.setAccessibleName("Trimming")
         self.threshold = QLineEdit(objectName="shortEdit", placeholderText="Limit")
         self.threshold.setAccessibleName("Trim threshold")
-        self.approx = QCheckBox("Approximate (~)")
-        self.fields = QListWidget()
-        self.fields.setAccessibleName("Fields")
+        self.approx = QCheckBox("Approx. (~)")
+        self.fields = data_table("Fields", ["Field", "Value"])
+        self.fields.setMinimumHeight(theme.HEADER_H + 2 * theme.ROW)
         self.add_field = QPushButton("+ Field")
         self.add_field.setToolTip("Add a field (Ctrl+Shift+N)")
-        self.remove_field = QPushButton("Remove")
+        self.remove_field = QPushButton("− Field")
         self.remove_field.setToolTip("Remove the selected field (Ctrl+Delete)")
         self.name = QLineEdit(placeholderText="Field name (\\xNN for special bytes)")
         self.name.setAccessibleName("Field name")
@@ -59,7 +61,6 @@ class AddEntryDialogView(QDialog):
 
         def row(*items) -> QHBoxLayout:
             lay = QHBoxLayout()
-            lay.setContentsMargins(0, 0, 0, 0)
             lay.setSpacing(theme.GAP_S)
             for w, stretch in items:
                 if w is None:
@@ -67,35 +68,21 @@ class AddEntryDialogView(QDialog):
                 else:
                     lay.addWidget(w, stretch)
             return lay
-        left = QWidget()
-        ll = QVBoxLayout(left)
-        ll.setContentsMargins(0, 0, 0, 0)
-        ll.setSpacing(theme.GAP_S)
-        ll.addWidget(self.fields, 1)
-        ll.addLayout(row((self.add_field, 0), (self.remove_field, 0), (None, 1)))
-        right = QWidget()
-        rl = QVBoxLayout(right)
-        rl.setContentsMargins(0, 0, 0, 0)
-        rl.setSpacing(theme.GAP_S)
-        rl.addLayout(row((self.name, 1), (self.text_btn, 0), (self.raw_btn, 0)))
-        rl.addWidget(self.value, 1)
-        split = QSplitter(Qt.Orientation.Horizontal)
-        split.addWidget(left)
-        split.addWidget(right)
-        split.setChildrenCollapsible(False)
-        split.setHandleWidth(theme.HANDLE_W)
-        split.setStretchFactor(1, 1)
-        split.setSizes([180, 420])
         lay = QVBoxLayout(self)
         lay.setContentsMargins(theme.MARGIN_PANEL, theme.MARGIN_PANEL, theme.MARGIN_PANEL, theme.MARGIN_PANEL)
         lay.setSpacing(theme.GAP_M)
-        lay.addLayout(row((self.env, 0), (self.key_label, 1)))
-        lay.addLayout(row((self.id_edit, 1), (self.trim, 0), (self.threshold, 0), (self.approx, 0)))
-        lay.addWidget(split, 1)
+        head = row((self.env, 0), (self.key_label, 1), (self.id_edit, 0))
+        head.setAlignment(self.env, Qt.AlignmentFlag.AlignVCenter)
+        lay.addLayout(head)
+        lay.addLayout(row((self.trim, 0), (self.threshold, 0), (self.approx, 0), (None, 1),
+                          (self.add_field, 0), (self.remove_field, 0)))
+        lay.addWidget(self.fields, 2)
+        lay.addLayout(row((self.name, 10), (None, 1), (self.text_btn, 0), (self.raw_btn, 0)))
+        lay.addWidget(self.value, 3)
         lay.addWidget(self.error)
         lay.addLayout(row((self.info, 1), (self.check, 0), (self.cancel, 0), (self.add, 0)))
 
-        self.fields.currentRowChanged.connect(lambda i: self.presenter.on_field_selected(i))
+        self.fields.currentCellChanged.connect(lambda i, *_: self.presenter.on_field_selected(i))
         self.add_field.clicked.connect(lambda: self.presenter.on_add_field())
         self.remove_field.clicked.connect(lambda: self.presenter.on_remove_field())
         self.name.textChanged.connect(lambda _t: self.presenter.on_field_edited())
@@ -121,14 +108,18 @@ class AddEntryDialogView(QDialog):
     def set_title(self, label: str, env: str, color: str) -> None:
         self.key_label.setText(label)
         self.env.setText(env.upper())
+        self.env.setVisible(env == "prod")
         self.env.setStyleSheet(f"background: {color};")
 
-    def set_fields(self, labels: list[str], current: int) -> None:
+    def set_fields(self, rows: list[list[str]], current: int) -> None:
+        fill_table(self.fields, rows)
         self.fields.blockSignals(True)
-        self.fields.clear()
-        self.fields.addItems(labels)
-        self.fields.setCurrentRow(current)
+        self.fields.setCurrentCell(current, 0)
         self.fields.blockSignals(False)
+
+    def set_row(self, index: int, cells: list[str]) -> None:
+        for column, text in enumerate(cells):
+            self.fields.item(index, column).setText(text)
 
     def set_field(self, name: str, value: str, mode: str) -> None:
         for w in (self.name, self.value):
@@ -163,6 +154,7 @@ class AddEntryDialogView(QDialog):
 
     def show_error(self, text: str) -> None:
         self.error.setText(text)
+        self.error.setVisible(bool(text))
 
     def set_add_enabled(self, on: bool) -> None:
         self.add.setEnabled(on)

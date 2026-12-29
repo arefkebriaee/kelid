@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, QTimer
 from PySide6.QtGui import QColor, QFontDatabase, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QFrame, QAbstractItemView, QApplication, QComboBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QListWidget, QPlainTextEdit, QPushButton, QSizePolicy, QSplitter, QTableView, QVBoxLayout,
                                QWidget)
 
@@ -121,13 +121,12 @@ class PubSubView(QWidget):
         self.subs.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)   # long names are cut; see the tooltip
         self.unsub_btn = _button("Unsubscribe", "Stop the selected subscription (Delete)")
         self.unsub_all_btn = _button("Unsubscribe all", "Stop every subscription")
-        left = QWidget()
+        self.subs.setStyleSheet("background: transparent;")
+        self.subs.setMinimumHeight(theme.ROW)
+        left = QFrame(objectName="card")
         ll = QVBoxLayout(left)
-        ll.setContentsMargins(0, 0, 0, 0)
-        ll.setSpacing(theme.GAP_S)
-        ll.addWidget(self.subs, 1)
-        ll.addWidget(self.unsub_btn)
-        ll.addWidget(self.unsub_all_btn)
+        ll.setContentsMargins(theme.GAP_S, theme.GAP_S, theme.GAP_S, theme.GAP_S)
+        ll.addWidget(self.subs)
 
         self.channel_filter = _field("Filter channel", "Filter by channel", "filterEdit")
         self.pattern_filter = _combo("Filter by pattern")
@@ -161,7 +160,7 @@ class PubSubView(QWidget):
         head = self.table.horizontalHeader()
         head.setFixedHeight(theme.HEADER_H)
         head.setStretchLastSection(True)
-        for i, width in enumerate((110, 150, 100)):
+        for i, width in enumerate((105, 120, 90)):
             self.table.setColumnWidth(i, width)
         self.table.setMinimumHeight(theme.HEADER_H + 3 * theme.ROW)
 
@@ -183,7 +182,7 @@ class PubSubView(QWidget):
         self.text.setAccessibleName("Payload")
         self.text.setFont(mono)
         self.text.setMinimumHeight(theme.ROW)
-        detail = QWidget()
+        detail = self.detail = QWidget()
         dl = QVBoxLayout(detail)
         dl.setContentsMargins(0, 0, 0, 0)
         dl.setSpacing(theme.GAP_S // 2)
@@ -199,9 +198,9 @@ class PubSubView(QWidget):
         vsplit.setStretchFactor(1, 2)
         vsplit.setChildrenCollapsible(False)
         vsplit.setHandleWidth(theme.HANDLE_W)
-        right = QWidget()
+        right = QFrame(objectName="card")
         rl = QVBoxLayout(right)
-        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setContentsMargins(theme.GAP_S, theme.GAP_S, theme.GAP_S, theme.GAP_S)
         rl.setSpacing(theme.GAP_S)
         rl.addLayout(filters)
         rl.addLayout(empty)
@@ -211,13 +210,13 @@ class PubSubView(QWidget):
         hsplit.addWidget(left)
         hsplit.addWidget(right)
         hsplit.setStretchFactor(1, 1)
-        hsplit.setSizes([200, 720])
+        hsplit.setSizes([220, 700])
         hsplit.setChildrenCollapsible(False)
         hsplit.setHandleWidth(theme.HANDLE_W)
 
         top = QHBoxLayout()
         top.setSpacing(theme.GAP_S)
-        top.addWidget(self.pill)
+        top.addWidget(self.pill, 0, Qt.AlignmentFlag.AlignVCenter)
         top.addWidget(self.title, 1)
         top.addWidget(self.received)
         top.addWidget(self.dropped)
@@ -226,15 +225,19 @@ class PubSubView(QWidget):
         row.addWidget(self.kind)
         row.addWidget(self.name, 1)
         row.addWidget(self.subscribe_btn)
-        row.addWidget(self.pause_btn)
-        row.addWidget(self.clear_btn)
-        row.addSpacing(theme.GAP_M)
-        row.addWidget(self.publish_btn)
+        detail.setVisible(False)                                    # appears when a message is selected
         self.footer = _quiet(QLabel(objectName="muted"))
-        bottom = QHBoxLayout()
-        bottom.addWidget(self.state, 3)
-        bottom.addWidget(self.footer, 1)
         self.footer.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        bottom = QHBoxLayout()
+        bottom.setSpacing(theme.GAP_S)
+        bottom.addWidget(self.unsub_btn)
+        bottom.addWidget(self.unsub_all_btn)
+        bottom.addSpacing(theme.GAP_S)
+        bottom.addWidget(self.state, 1)
+        bottom.addWidget(self.footer, 1)
+        bottom.addWidget(self.pause_btn)
+        bottom.addWidget(self.clear_btn)
+        bottom.addWidget(self.publish_btn)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(theme.MARGIN_PANEL, theme.MARGIN_PANEL, theme.MARGIN_PANEL, theme.MARGIN_PANEL)
         lay.setSpacing(theme.GAP_S)
@@ -404,6 +407,9 @@ class PubSubView(QWidget):
         self.pause_btn.setText("Resume" if paused else "Pause")
 
     def show_detail(self, meta: str, text: str, mode: str) -> None:
+        if mode and self.detail.isHidden():          # opening it shortens the table: keep the clicked row in sight
+            QTimer.singleShot(0, lambda: self.table.scrollTo(self.table.currentIndex()))
+        self.detail.setVisible(bool(mode))
         self.meta.setText(meta or "Select a message to read it")
         self.meta.setToolTip(meta)
         if self.text.toPlainText() != text:

@@ -19,7 +19,8 @@ REFUSED = {"OOM": "The server is out of memory (maxmemory): the entry was not ad
 
 class AddEntryDialogView(Protocol):
     def set_title(self, label: str, env: str, color: str) -> None: ...
-    def set_fields(self, labels: list[str], current: int) -> None: ...
+    def set_fields(self, rows: list[list[str]], current: int) -> None: ...
+    def set_row(self, index: int, cells: list[str]) -> None: ...
     def set_field(self, name: str, value: str, mode: str) -> None: ...     # the selected field's inputs
     def get_field_name(self) -> str: ...
     def get_field_value(self) -> str: ...
@@ -54,20 +55,21 @@ class AddEntryDialogPresenter:
         self._refresh()
 
     # ---- the fields ---------------------------------------------------------------------------
-    def _label(self, i: int) -> str:
-        return self._rows[i][0] or f"(field {i + 1})"
+    def _cells(self, i: int) -> list[str]:
+        name, value, _ = self._rows[i]
+        lines = value.splitlines()
+        preview = lines[0][:200] if lines else ""
+        return [name or f"(field {i + 1})", preview + "…" if len(value) > len(preview) else preview]
 
     def _show_rows(self) -> None:
-        self._view.set_fields([self._label(i) for i in range(len(self._rows))], self._current)
+        self._view.set_fields([self._cells(i) for i in range(len(self._rows))], self._current)
         self._view.set_field(*self._rows[self._current])
         self._view.set_remove_enabled(len(self._rows) > 1)
 
     def on_field_edited(self) -> None:
         row = self._rows[self._current]
-        renamed = row[0] != self._view.get_field_name()
         row[0], row[1] = self._view.get_field_name(), self._view.get_field_value()
-        if renamed:
-            self._view.set_fields([self._label(i) for i in range(len(self._rows))], self._current)
+        self._view.set_row(self._current, self._cells(self._current))
         self._refresh()
 
     def on_field_selected(self, index: int) -> None:
@@ -106,6 +108,7 @@ class AddEntryDialogPresenter:
             return
         row[1], row[2] = data.decode("utf-8") if mode == "text" else to_escaped(data), mode
         self._view.set_field(*row)
+        self._view.set_row(self._current, self._cells(self._current))
         self._refresh()
 
     def on_changed(self) -> None:

@@ -151,7 +151,7 @@ def _views(app):
     ae = AddEntryDialogView()
     ae.set_presenter(P())
     ae.set_title("orders", "prod", "#D64545")
-    ae.set_fields(["type", "body"], 0)
+    ae.set_fields([["type", "order"], ["body", "x"]], 0)
     ae.resize(*T.MIN_EDIT_DIALOG)
     out["add_entry"] = ae
     pb = PublishDialogView()

@@ -321,7 +321,7 @@ class PubSubPresenter:
         elif self._clock() - self._last_drop < DROP_NOTICE_SECONDS:
             state = ("Too many messages to show. Some are being skipped.", "warn")
         elif not self._subs:
-            state = ("Not subscribed", "muted")
+            state = ("", "muted")            # the message area already says so
         elif "pending" in self._subs.values():
             state = ("Subscribing…", "muted")
         else:
