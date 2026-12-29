@@ -32,6 +32,19 @@ def test_banner_is_hidden_until_shown_and_forwards_clicks(app):
     assert b.isHidden()
 
 
+def test_banner_copies_the_update_command(app):
+    b, p = UpdateBannerView(), P()
+    b.set_presenter(p)
+    b.show_banner("Kelid 9.9.9 is available", urgent=False, can_install=False)
+    assert b.copy.isHidden()
+    b.show_banner("Kelid 9.9.9 is available", urgent=False, can_install=False, command="sudo apt update")
+    assert not b.copy.isHidden() and b.copy.toolTip() == "sudo apt update"
+    b.copy.click()
+    assert [c[0] for c in p.calls] == ["on_copy_command"]
+    b.copy_command("sudo apt update")
+    assert app.clipboard().text() == "sudo apt update" and b.copy.text() == "Copied"
+
+
 def test_dialog_widgets_forward_events_and_do_not_echo(app):
     d, p = UpdateDialogView(), P()
     d.set_presenter(p)

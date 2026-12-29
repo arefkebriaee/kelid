@@ -291,7 +291,7 @@ def test_rollback_without_prev_or_marker_is_a_no_op(tmp_path):
 # ---- banner presenter: Update now flow ----------------------------------------------------------------------------
 class View:
     def __init__(self, ok=True): self.log, self.ok = [], ok
-    def show_banner(self, t, u, can): self.log.append(("banner", can))
+    def show_banner(self, t, u, can, command=""): self.log.append(("banner", can))
     def show_progress(self, t): self.log.append(("progress", t))
     def show_ready(self, t): self.log.append(("ready", t))
     def show_error(self, t, r): self.log.append(("error", t, r))

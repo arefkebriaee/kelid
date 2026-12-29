@@ -147,7 +147,7 @@ The new file keeps the old file's name, so a file called `Kelid.AppImage` stays 
 **Everything else (`.deb`, source, read-only location): update by hand.** Follow **Release notes** to the release page, download the package you installed with and install it the same way as above:
 
 - **AppImage:** replace the old file with the new one and run `chmod +x` on it.
-- **.deb:** run `sudo apt install ./kelid_<new-version>-1_amd64.deb`. This upgrades in place. Kelid never installs a `.deb` itself, because that needs root. If you installed from the apt repository (see Install), `sudo apt update && sudo apt upgrade` does this for you.
+- **.deb:** run `sudo apt install ./kelid_<new-version>-1_amd64.deb`. This upgrades in place. Kelid never installs a `.deb` itself, because that needs root. If you installed from the apt repository (see Install), `sudo apt update && sudo apt upgrade` does this for you. On a `.deb` install the update banner has **Copy update command**, which puts the apt command for Kelid on the clipboard.
 
 ## Run from source
 

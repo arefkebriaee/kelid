@@ -28,7 +28,10 @@ def sync(fn, done): done(fn())
 
 class BannerView:
     def __init__(self): self.shown, self.hidden = [], 0
-    def show_banner(self, text, urgent, can_install): self.shown.append((text, urgent))
+    def show_banner(self, text, urgent, can_install, command=""):
+        self.shown.append((text, urgent))
+        self.command = command
+    def copy_command(self, command): self.copied = command
     def hide_banner(self): self.hidden += 1
 
 
@@ -133,6 +136,23 @@ def test_deb_install_banner_points_to_apt_not_to_a_download():
     plain = BannerView()
     UpdateBannerPresenter(plain, Svc(), sync, lambda u: None).show_available(INFO, manual=True)
     assert "apt" not in plain.shown[-1][0]
+
+
+def test_deb_install_offers_the_apt_command_to_copy():
+    view = BannerView()
+    p = UpdateBannerPresenter(view, Svc(), sync, lambda u: None, deb_install=True)
+    p.show_available(INFO, manual=True)
+    assert view.command == "sudo apt update && sudo apt install --only-upgrade kelid"
+    p.on_copy_command()
+    assert view.copied == view.command
+
+
+def test_other_installs_get_no_apt_command():
+    view = BannerView()
+    p = UpdateBannerPresenter(view, Svc(), sync, lambda u: None)
+    p.show_available(INFO, manual=True)
+    p.on_copy_command()
+    assert view.command == "" and not hasattr(view, "copied")
 
 
 def test_detect_deb_install_only_matches_the_opt_folder(tmp_path):

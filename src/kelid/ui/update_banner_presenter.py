@@ -14,8 +14,13 @@ from kelid.services.update_install import InstallError, InstallResult
 from kelid.services.update_service import UpdateService
 
 
+# For a .deb from the Kelid apt repository. Kelid only copies it: installing needs root, so the user runs it.
+APT_UPDATE_COMMAND = "sudo apt update && sudo apt install --only-upgrade kelid"
+
+
 class UpdateBannerView(Protocol):
-    def show_banner(self, text: str, urgent: bool, can_install: bool) -> None: ...
+    def show_banner(self, text: str, urgent: bool, can_install: bool, command: str = "") -> None: ...
+    def copy_command(self, command: str) -> None: ...       # to the clipboard, and say so
     def show_progress(self, text: str) -> None: ...          # downloading: label + Cancel only
     def show_ready(self, text: str) -> None: ...             # installed: Restart now / Later
     def show_error(self, text: str, can_retry: bool) -> None: ...
@@ -75,7 +80,11 @@ class UpdateBannerPresenter:
         text = f"Kelid {info.version} is available (you have {self._service.current_version})."
         if self._deb_install:                                    # a .deb is changed by the package manager, never by Kelid
             text += " This copy was installed from a .deb: update it with apt, or install the new .deb from the release page."
-        self._view.show_banner(text, info.urgent, can)
+        self._view.show_banner(text, info.urgent, can, APT_UPDATE_COMMAND if self._deb_install else "")
+
+    def on_copy_command(self) -> None:
+        if self._deb_install and self._info is not None:
+            self._view.copy_command(APT_UPDATE_COMMAND)
 
     def on_release_notes(self) -> None:
         if self._info is not None:
