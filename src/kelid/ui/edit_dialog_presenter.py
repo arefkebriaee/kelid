@@ -6,6 +6,7 @@ from typing import Callable, Protocol
 
 from kelid.domain import write_results as wr
 from kelid.domain.decoders import escape_name
+from kelid.domain.jsonview import format_json, reindent
 from kelid.domain.edit_codec import (EscapeError, byte_summary, from_escaped, text_diff, text_edit_blocker,
                                      to_escaped)
 from kelid.domain.profile import ConnectionProfile
@@ -24,6 +25,8 @@ REJECTED = {"OOM": "The server is out of memory (maxmemory): the value was not s
 class EditDialogView(Protocol):
     def set_mode_options(self, text_enabled: bool, reason: str) -> None: ...
     def set_mode(self, mode: str) -> None: ...                       # text | raw
+    def set_format_visible(self, visible: bool) -> None: ...         # the JSON Format button
+    def replace_text(self, text: str) -> None: ...                   # undoable
     def set_title(self, title: str, label: str, editable_key: bool) -> None: ...
     def set_field_visible(self, visible: bool) -> None: ...          # the field-name input
     def get_field_text(self) -> str: ...
@@ -79,6 +82,22 @@ class EditDialogPresenter:
             v.set_mode_options(False, "The text box would rewrite this value; use the raw-bytes editor.")
             v.set_mode("raw")
             v.set_text(to_escaped(base))
+        self._refresh()
+
+    def on_format(self) -> None:
+        """Re-indent the JSON in the text box (FR-VAL-022). Nothing is written until the save is confirmed."""
+        if self._mode != "text" or self._busy:
+            return
+        text = self._view.get_text()
+        result = format_json(text.encode("utf-8"), complete=True)
+        if not result.ok:
+            why = ("it is too large" if "too-large" in result.notes else
+                   f"{result.error.msg} at line {result.error.line}, column {result.error.col}" if result.error
+                   else "it is empty")
+            self._view.show_error(f"Cannot format: not valid JSON ({why}).")
+            return
+        self._view.replace_text(reindent(text.removeprefix("\ufeff")) if not text.startswith("\ufeff")
+                                else "\ufeff" + reindent(text[1:]))
         self._refresh()
 
     def on_type_changed(self, type_: str) -> None:
@@ -152,6 +171,7 @@ class EditDialogPresenter:
 
     def _refresh(self) -> None:
         v = self._view
+        v.set_format_visible(self._mode == "text")
         data = self._value()
         if data is None:
             return

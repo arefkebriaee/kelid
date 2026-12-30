@@ -170,6 +170,7 @@ def main() -> int:
                 return
             if request.kind == "stream_add":
                 av = AddEntryDialogView(window)
+                av.set_value_font(settings.current.value_font, settings.current.value_font_size)
                 ap = AddEntryDialogPresenter(av, session, watch, profile, preview, request.key, request.loaded,
                                              view.show_notice, on_done)
                 av.set_presenter(ap)
@@ -177,6 +178,7 @@ def main() -> int:
                 av.exec()
                 return
             ev = EditDialogView(window)
+            ev.set_value_font(settings.current.value_font, settings.current.value_font_size)
             ep = EditDialogPresenter(ev, session, watch, profile, preview, ask_conflict, request, on_done)
             ev.set_presenter(ep)
             ep.on_opened()
@@ -212,7 +214,8 @@ def main() -> int:
                 consoles["view"].activateWindow()
                 return
             cs = ConsoleSession(profile, pw, session.log, audit=audit, endpoint_provider=session.tunnel_endpoint)
-            hist = HistoryStore(store.path.parent / "history" / f"{profile.id}.jsonl" if hasattr(store, "path") else None)
+            hist = HistoryStore(store.path.parent / "history" / f"{profile.id}.jsonl" if hasattr(store, "path") else None,
+                                limit=lambda: settings.current.history_size)
             cv = ConsoleView()
             cp = ConsolePresenter(cv, cs, watch, profile, hist, ask_confirm, on_close=lambda: consoles.pop("view", None))
             cv.set_presenter(cp)
@@ -235,6 +238,7 @@ def main() -> int:
 
             def publish(channel: bytes) -> None:
                 dv = PublishDialogView(pv)
+                dv.set_value_font(settings.current.value_font, settings.current.value_font_size)
                 asking = PreviewPolicy(profile, lambda s, a: ask_confirm(s, a, dv), store.upsert)
                 dp = PublishDialogPresenter(dv, session, watch, profile, asking, channel, view.show_notice)
                 dv.set_presenter(dp)

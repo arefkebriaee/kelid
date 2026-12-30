@@ -14,7 +14,7 @@ from kelid.ui.edit_targets import EditRequest
 from kelid.ui.stream_presenter import StreamPresenter
 from kelid.domain.decoders import BIDI_CONTROLS, REGISTRY, DecodeOptions, DecodeResult, escape_bytes, escape_name, is_binary, reveal_bidi, reveal_invisible
 from kelid.domain.format import age_text, describe_ttl, full_time, human_size, show_bytes
-from kelid.domain.jsonview import MAX_JSON_BYTES, format_json
+from kelid.domain.jsonview import MAX_JSON_BYTES, format_json, reindent
 from kelid.domain.paging import MAX_CACHED_ROWS, PAGE_ROWS, Deduper, filter_rows
 from kelid.services.connection_tester import classify_error
 from kelid.services.session import CHUNK, MAX_STRING_VIEW, Session
@@ -73,6 +73,7 @@ class ValuePanelPresenter:
         self._writable = False            # the session may write (write mode on)
         self._edit_host = None            # edit_host(EditRequest): opens the editor / delete flow
         self._stream = None
+        self._page_rows, self._auto_json, self._decode_escapes = PAGE_ROWS, False, True
         stream_view = getattr(view, "stream_view", None)
         if hasattr(stream_view, "set_presenter"):
             self._stream = StreamPresenter(stream_view, session, watch)
@@ -100,8 +101,8 @@ class ValuePanelPresenter:
         self._shown = False
         self._minify = False
         self._json: tuple | None = None        # ((len(data), minify), JsonResult)
-        self._page_start = [0]                 # _rows offset where each fetched page begins
         self._page_idx = 0
+        self._last_shown = 0                   # the furthest page that has been on screen
         self._filter = ""
         self._busy = False                     # a read of this key is in flight
         self._read_at: float | None = None     # when the head and first chunk/page were read
@@ -140,7 +141,7 @@ class ValuePanelPresenter:
                     filter=self._filter)
         prev = {k: v for k, v in self.__dict__.items()
                 if k not in ("_view", "_session", "_watch", "_clock", "_gen", "_closed", "_available",
-                             "_writable", "_edit_host", "_stream")}
+                             "_writable", "_edit_host", "_stream", "_page_rows", "_auto_json", "_decode_escapes")}
         prev_fp, key, was_shown = self._fp, self._key, self._shown
         self._gen += 1
         self._reset()
@@ -167,6 +168,24 @@ class ValuePanelPresenter:
     def set_writable(self, writable: bool) -> None:
         self._writable = writable
         self._update_edit()
+
+    def set_options(self, rows_per_page: int, json_view: bool, decode_escapes: bool) -> None:
+        """The reading settings. A change that alters what is on screen reads or renders the open value again."""
+        paged = rows_per_page != self._page_rows
+        shown = decode_escapes != self._decode_escapes
+        self._page_rows, self._auto_json, self._decode_escapes = rows_per_page, json_view, decode_escapes
+        self._json = None
+        if not self._shown:
+            return
+        if paged and self._typ in COLUMNS:
+            self.reload()
+        elif shown and self._typ == "string" and self._mode == "json":
+            self._render_string()
+
+    def _looks_like_json(self) -> bool:
+        data = self._data
+        return (len(data) == self._size and len(data) <= MAX_JSON_BYTES and data.lstrip()[:1] in (b"{", b"[")
+                and format_json(data, complete=True).ok)
 
     def set_edit_host(self, host) -> None:
         self._edit_host = host
@@ -345,10 +364,17 @@ class ValuePanelPresenter:
             self._page_idx -= 1
             self._render_table()
 
+    def _next_page_loaded(self) -> bool:
+        """The next page can be shown without a read: it was shown before, it is whole, or nothing more is coming."""
+        start = (self._page_idx + 1) * self._page_rows
+        more = self._cursor is not None and len(self._rows) < MAX_CACHED_ROWS
+        return start < len(self._rows) and (self._page_idx < self._last_shown
+                                             or start + self._page_rows <= len(self._rows) or not more)
+
     def on_load_more(self) -> None:
         if not self._shown or self._loading:
             return
-        if self._typ != "string" and not self._filter and self._page_idx + 1 < len(self._page_start):
+        if self._typ != "string" and not self._filter and self._next_page_loaded():
             self._page_idx += 1                     # the next page is already loaded: no I/O
             self._render_table()
             return
@@ -458,14 +484,19 @@ class ValuePanelPresenter:
     def _open_string(self) -> None:
         self._shown = True
         k = self._keep
-        self._mode = k["mode"] if k and k["typ"] == "string" else "hex" if is_binary(self._data[:65536]) else "text"
+        if k and k["typ"] == "string":
+            self._mode = k["mode"]
+        elif is_binary(self._data[:65536]):
+            self._mode = "hex"
+        else:
+            self._mode = "json" if self._auto_json and self._looks_like_json() else "text"
         self._settle()
         self._render_string()
 
     def _request_page(self, cursor: int) -> None:
         self._loading = True
         gen = self._gen
-        self._watch(self._session.read_page(self._key, self._typ, cursor, PAGE_ROWS, self._seen),
+        self._watch(self._session.read_page(self._key, self._typ, cursor, self._page_rows, self._seen),
                     lambda r: self._on_page(r, gen))
 
     def _on_page(self, result: object, gen: int) -> None:
@@ -481,10 +512,10 @@ class ValuePanelPresenter:
         first = not self._shown
         self._shown = True
         page = result
-        if page.rows and not first:                                   # type: ignore[attr-defined]
-            self._page_start.append(len(self._rows))
+        full = (self._page_idx + 1) * self._page_rows <= len(self._rows)     # the page on screen had every row
         self._rows += page.rows                                       # type: ignore[attr-defined]
-        self._page_idx = len(self._page_start) - 1
+        if not first and full and page.rows:                          # type: ignore[attr-defined]
+            self._page_idx += 1
         self._cursor, self._total = page.next_cursor, page.total      # type: ignore[attr-defined]
         if first:
             self._settle()
@@ -562,7 +593,11 @@ class ValuePanelPresenter:
         r = self._json[1]
         n = r.notes
         if r.ok:
-            text = reveal_invisible(r.text) if self._invisible else r.text
+            shown = r.text
+            if not self._decode_escapes:          # the stored tokens, only laid out again
+                source = data.removeprefix(b"\xef\xbb\xbf").decode("utf-8")
+                shown = reindent(source, minify=self._minify)[:len(r.text) if r.truncated else None]
+            text = reveal_invisible(shown) if self._invisible else shown
             badges = ["Valid JSON"] + (["Duplicate keys shown as stored"] if "duplicate-keys" in n else [])
             note = f"Valid JSON · {r.summary}" + ("  ·  output cut at 2M characters" if r.truncated else "")
             return DecodeResult(text, True, "", frozenset()), banner, badges, note, ["json"]
@@ -606,17 +641,18 @@ class ValuePanelPresenter:
             left = (f"{len(idx):,} matches in {len(self._rows):,} loaded rows" if idx
                     else f"No loaded rows match “{self._filter}”")
             badges.append("Filter covers loaded rows only")
-            self._view.set_footer(left, badges, f"Load {PAGE_ROWS} more" if more_cursor else "")
+            self._view.set_footer(left, badges, f"Load {self._page_rows} more" if more_cursor else "")
             return
-        lo = self._page_start[self._page_idx]
-        hi = self._page_start[self._page_idx + 1] if self._page_idx + 1 < len(self._page_start) else len(self._rows)
+        self._last_shown = max(self._last_shown, self._page_idx)
+        lo = self._page_idx * self._page_rows          # the app cuts the pages: a small hash or set arrives whole
+        hi = min(lo + self._page_rows, len(self._rows))
         self._shown_idx, self._sel = list(range(lo, hi)), None
         self._view.show_table(COLUMNS[self._typ], [[self._cell(c) for c in r] for r in self._rows[lo:hi]], False)
         self._view.set_pager(self._page_idx > 0)
         self._update_edit()
         left = f"Rows {lo + 1:,}–{hi:,} of {total:,}" if hi > lo else "0 items"
-        has_next = self._page_idx + 1 < len(self._page_start) or more_cursor
-        self._view.set_footer(left, badges, f"Next {PAGE_ROWS}" if has_next else "")
+        has_next = hi < len(self._rows) or more_cursor
+        self._view.set_footer(left, badges, f"Next {self._page_rows}" if has_next else "")
 
     def _cell(self, b: bytes) -> str:
         t = reveal_bidi(escape_bytes(b))

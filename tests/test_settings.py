@@ -1,16 +1,19 @@
 """Settings file, window and key tree rules (FR-KEY-005, -030; FR-PREF-001, -002, -005, -007; NFR-SEC-007)."""
 import json
 import os
+import re
 import stat
 from dataclasses import replace
 
 import pytest
 
+from kelid.domain.jsonview import format_json, reindent
 from kelid.domain.settings import Settings
+from kelid.services.history_store import HistoryStore
 from kelid.services.private_dir import ensure_private_dir
 from kelid.services.settings_store import LiveSettings, SettingsError, SettingsStore
 from kelid.ui.keytree.tree import MemTree, TreeStyle
-from kelid.ui.settings_dialog_presenter import KeyPageForm, SettingsDialogPresenter
+from kelid.ui.settings_dialog_presenter import SettingsDialogPresenter
 
 
 def _folders(tree, fid=0):
@@ -117,11 +120,13 @@ def test_folders_are_private_even_if_an_older_version_left_them_open(tmp_path):
 
 class View:
     def __init__(self):
-        self.form, self.problem, self.closed = None, "", None
+        self.form, self.problem, self.closed, self.page = None, "", None, "keys"
 
     def set_fold_choices(self, choices): self.choices = choices
-    def set_key_page(self, form): self.form = form
-    def get_key_page(self): return self.form
+    def set_form(self, form): self.form = form
+    def get_form(self): return self.form
+    def current_page(self): return self.page
+    def show_page(self, page): self.page = page
     def show_problem(self, text): self.problem = text
     def close_dialog(self, accepted): self.closed = accepted
 
@@ -133,14 +138,17 @@ def _dialog(live=None):
     return p, view, live
 
 
-@pytest.mark.parametrize("form", [KeyPageForm("", True, 0, "1000"), KeyPageForm(":", True, 0, "99"),
-                                  KeyPageForm(":", True, 0, "10001"), KeyPageForm(":", True, 0, "²"),
-                                  KeyPageForm(":::::;", True, 0, "1000")])
-def test_the_window_refuses_values_out_of_range(form):
+@pytest.mark.parametrize("page, change", [("keys", {"separator": ""}), ("keys", {"separator": ":::::;"}),
+                                          ("keys", {"scan_count": "99"}), ("keys", {"scan_count": "10001"}),
+                                          ("keys", {"scan_count": "\u00b2"}), ("general", {"rows_per_page": "49"}),
+                                          ("general", {"history_size": "10001"}), ("editor", {"font_size": "8"}),
+                                          ("editor", {"font_size": ""})])
+def test_the_window_refuses_values_out_of_range_and_shows_that_page(page, change):
     p, view, live = _dialog()
-    view.form = form
+    view.page = "keys"
+    view.form = replace(view.form, **change)
     p.on_save()
-    assert view.problem and view.closed is None and live.current == Settings()
+    assert view.problem and view.page == page and view.closed is None and live.current == Settings()
 
 
 def test_save_tells_subscribers_and_keeps_the_flat_toggle():
@@ -159,8 +167,9 @@ def test_reset_page_stores_nothing_until_save():
     live = LiveSettings()
     live.update(Settings(key_separator="/"))
     p, view, _ = _dialog(live)
-    p.on_reset_page()
-    assert view.form.separator == ":" and live.current.key_separator == "/"
+    view.form = replace(view.form, rows_per_page="100")
+    p.on_reset_page()                                       # the key page only: the general page keeps its value
+    assert view.form.separator == ":" and view.form.rows_per_page == "100" and live.current.key_separator == "/"
     p.on_cancel()
     assert view.closed is False and live.current.key_separator == "/"
 
@@ -180,3 +189,40 @@ def test_changing_the_style_regroups_loaded_and_staged_keys_without_losing_any()
     w.set_style(TreeStyle(), True)
     assert w.model().rowCount() == 1 and w.select_key(b"a:3") == ("string", -1)
     w.close()
+
+
+def test_reading_settings_are_stored_and_bad_ones_fall_back(tmp_path):
+    path = tmp_path / "settings.json"
+    want = Settings(rows_per_page=50, history_size=10_000, value_font="DejaVu Sans Mono", value_font_size=24,
+                    json_view=False, decode_escapes=False)
+    LiveSettings(SettingsStore(path)).update(want)
+    assert LiveSettings(SettingsStore(path)).current == want
+    path.write_text(json.dumps({"version": 1, "rows_per_page": 1, "value_font": "a\nb", "value_font_size": 200}))
+    assert LiveSettings(SettingsStore(path)).current == Settings()
+
+
+@pytest.mark.parametrize("source", ['{"a":"\\u06a9\\/\\"}{,:","b":[1.10,12345678901234567890,-0,1E5],"a":{},"c":[]}',
+                                    '[[],[{}],[null,true,false]]', '"x"', '  { "k" :\n 1 } '])
+def test_reindent_changes_only_whitespace(source):
+    pretty, mini = reindent(source), reindent(source, minify=True)
+    tokens = lambda t: "".join(format_json(t.encode(), complete=True, minify=True).text.split())
+    assert reindent(pretty) == pretty and reindent(pretty, minify=True) == mini
+    assert tokens(pretty) == tokens(source)
+    outside = lambda t: "".join(p.strip() if p.startswith('"') else "".join(p.split())
+                                for p in re.split(r'("(?:[^"\\]|\\.)*")', t))
+    assert outside(pretty) == outside(mini) == outside(source)
+
+
+def test_reindent_looks_like_the_view():
+    source = '{"a":1,"b":[2,{}]}'
+    assert reindent(source) == format_json(source.encode(), complete=True).text
+
+
+def test_history_follows_a_changed_limit(tmp_path):
+    limit = [5]
+    store = HistoryStore(tmp_path / "h.jsonl", limit=lambda: limit[0])
+    for i in range(5):
+        store.add(f"GET {i}")
+    limit[0] = 2
+    store.add("GET 5")
+    assert store.items() == ["GET 4", "GET 5"] == HistoryStore(tmp_path / "h.jsonl").items()

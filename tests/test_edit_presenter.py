@@ -16,6 +16,8 @@ class V:
         self.closed = None; self.check = False; self.busy = False; self.info = ""; self.text_ok = True; self.rewrite = None
     def set_mode_options(self, ok, reason): self.text_ok = ok
     def set_mode(self, m): self.mode = m
+    def set_format_visible(self, v): self.format = v
+    def replace_text(self, t): self.text = t
     def set_title(self, *a): self.title = a
     def set_text(self, t): self.text = t if self.rewrite is None else self.rewrite(t)
     def get_text(self): return self.text
@@ -208,3 +210,19 @@ def test_empty_name_blocks_create():
     p, v, *_ = mk(S(), key=None, loaded=None)
     v.key = ""; v.text = "x"; p.on_text_changed()
     assert v.save is False and "key name" in v.error
+
+
+def test_format_reindents_without_writing_and_only_the_text_mode_offers_it():
+    session = S()
+    p, v, *_ = mk(session, loaded=b'{"a":"\\u06a9","n":1.10}')
+    assert v.format and v.text == '{"a":"\\u06a9","n":1.10}' and v.save is False   # nothing is reformatted on open
+    p.on_format()
+    assert v.text == '{\n  "a": "\\u06a9",\n  "n": 1.10\n}' and v.save is True and not session.cmds
+    p.on_mode_changed("raw")
+    assert v.format is False
+
+
+def test_format_refuses_text_that_is_not_json():
+    p, v, _, _, _ = mk(S(), loaded=b"{oops")
+    p.on_format()
+    assert v.text == "{oops" and "not valid JSON" in v.error and v.save is False

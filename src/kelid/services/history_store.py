@@ -4,13 +4,14 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import Callable
 
 LIMIT = 1000
 
 
 class HistoryStore:
-    def __init__(self, path: Path | None, limit: int = LIMIT):
-        self.path, self.limit = (Path(path) if path else None), limit
+    def __init__(self, path: Path | None, limit: int | Callable[[], int] = LIMIT):
+        self.path, self._limit = (Path(path) if path else None), limit
         self._items: list[str] = []
         if self.path and self.path.exists():
             for line in self.path.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -18,7 +19,12 @@ class HistoryStore:
                     self._items.append(str(json.loads(line)["c"]))
                 except (ValueError, KeyError, TypeError):
                     continue          # a damaged line is skipped, never fatal
-            self._items = self._items[-limit:]
+            self._items = self._items[-self.limit:]
+
+    @property
+    def limit(self) -> int:
+        """Read each time, so a changed setting applies to an open console."""
+        return self._limit() if callable(self._limit) else self._limit
 
     def items(self) -> list[str]:
         return list(self._items)

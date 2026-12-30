@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QHBoxLayout, QL
                                QVBoxLayout, QWidget)
 
 from kelid.ui import theme
-from kelid.ui.layout import style_combo
+from kelid.ui.layout import style_combo, value_font
 
 
 class EditDialogView(QDialog):
@@ -43,6 +43,9 @@ class EditDialogView(QDialog):
         self.ttl = QLineEdit(objectName="shortEdit", placeholderText="TTL s")
         self.ttl.setAccessibleName("TTL in seconds (optional)")
         self.ttl.textChanged.connect(lambda _t: self.presenter and self.presenter.on_text_changed())
+        self.format_btn = QPushButton("Format", objectName="segBtn")
+        self.format_btn.setToolTip("Re-indent this JSON. Only spaces and line breaks change.")
+        self.format_btn.clicked.connect(lambda: self.presenter.on_format())
         self.info = QLabel(objectName="muted")
         self.error = QLabel(objectName="error", wordWrap=True)
         self.check = QPushButton("Check now")
@@ -62,6 +65,7 @@ class EditDialogView(QDialog):
         modes.setSpacing(theme.GAP_S)
         modes.addWidget(self.field_edit, 10)
         modes.addStretch(1)
+        modes.addWidget(self.format_btn)
         modes.addWidget(self.text_btn)
         modes.addWidget(self.raw_btn)
         foot = QHBoxLayout()
@@ -100,6 +104,18 @@ class EditDialogView(QDialog):
         self.editor.blockSignals(True)
         self.editor.setPlainText(text)
         self.editor.blockSignals(False)
+
+    def replace_text(self, text: str) -> None:
+        """Like set_text, but the user can undo it."""
+        cursor = self.editor.textCursor()
+        cursor.select(cursor.SelectionType.Document)
+        cursor.insertText(text)
+
+    def set_format_visible(self, visible: bool) -> None:
+        self.format_btn.setVisible(visible)
+
+    def set_value_font(self, family: str, size: int) -> None:
+        value_font(self.editor, family, size)
 
     def get_text(self) -> str:
         return self.editor.toPlainText()
@@ -140,7 +156,7 @@ class EditDialogView(QDialog):
         self.save.setEnabled(enabled)
 
     def set_busy(self, busy: bool) -> None:
-        for w in (self.editor, self.key_edit, self.field_edit, self.type_combo, self.ttl, self.text_btn, self.raw_btn, self.save, self.check):
+        for w in (self.editor, self.key_edit, self.field_edit, self.type_combo, self.ttl, self.text_btn, self.raw_btn, self.save, self.check, self.format_btn):
             w.setEnabled(not busy)
 
     def set_check_visible(self, visible: bool) -> None:

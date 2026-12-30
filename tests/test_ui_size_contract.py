@@ -105,6 +105,7 @@ def _views(app):
     st.set_presenter(P())
     st.set_fold_choices([("Unlimited", 0)])
     st.show_problem("Keys per SCAN must be a number from 100 to 10,000.")
+    st.show_page("editor")
     st.resize(*T.MIN_SETTINGS_DIALOG)
     out["settings"] = st
     g = GuideView()

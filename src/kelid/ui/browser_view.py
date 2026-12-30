@@ -362,6 +362,9 @@ class BrowserView(QWidget):
         self.flat_btn.setChecked(flat)
         self.keys.set_style(TreeStyle(tuple(s.encode("utf-8") for s in separators), max_level, last_part_only, flat), order)
 
+    def set_value_font(self, family: str, size: int) -> None:
+        self.value_panel.set_value_font(family, size)
+
     def apply_view(self, sort: str, types: list[str], order: bool) -> bool:
         return self.keys.apply_view(sort, types, order)
 

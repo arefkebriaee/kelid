@@ -119,6 +119,34 @@ def _line_col(text: str, pos: int) -> tuple[int, int]:
     return line, pos - (text.rfind("\n", 0, pos) + 1) + 1
 
 
+_TOKEN = re.compile(r'"(?:[^"\\]+|\\.)*"|[{}\[\],:]|[^\s{}\[\],:"]+')
+
+
+def reindent(text: str, indent: int = 2, minify: bool = False) -> str:
+    """Lay out valid JSON again, copying every token exactly as written: only whitespace changes (FR-VAL-022).
+
+    Call it only on text that ``format_json`` accepted.
+    """
+    tokens = _TOKEN.findall(text)
+    out: list[str] = []
+    level = 0
+    for i, t in enumerate(tokens):
+        if t in ("}", "]"):
+            level -= 1
+            if not minify and tokens[i - 1] not in ("{", "["):
+                out.append("\n" + " " * (indent * level))
+            out.append(t)
+            continue
+        out.append(t if t != ":" or minify else ": ")
+        if t in ("{", "["):
+            level += 1
+            if not minify and tokens[i + 1] not in ("}", "]"):
+                out.append("\n" + " " * (indent * level))
+        elif t == "," and not minify:
+            out.append("\n" + " " * (indent * level))
+    return "".join(out)
+
+
 def format_json(data: bytes, *, complete: bool, indent: int = 2, minify: bool = False) -> JsonResult:
     """Validate and format ``data``. ``complete`` is False when only a prefix of the value is loaded."""
     if not data:

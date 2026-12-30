@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QHBox
 
 from kelid.domain.decoders import ENCODINGS
 from kelid.ui import theme
-from kelid.ui.layout import card, style_combo, style_table
+from kelid.ui.layout import card, style_combo, style_table, value_font
 from kelid.ui.safe_text import plain_labels, plain_tip
 from kelid.ui.stream_view import StreamView
 
@@ -377,6 +377,14 @@ class ValuePanelView(QWidget):
         self.invis.setChecked(invisible)
         self.invis.blockSignals(False)
         self.copy_btn.setEnabled(copyable)
+
+    def set_value_font(self, family: str, size: int) -> None:
+        value_font(self.text, family, size)
+        for table in [self.table, *self.stream_view.findChildren(QTableWidget)]:
+            value_font(table, family, size)
+            table.verticalHeader().setDefaultSectionSize(max(theme.ROW, size + 14))
+        for box in self.stream_view.findChildren(QPlainTextEdit):
+            value_font(box, family, size)
 
     def show_text(self, text: str, flags: list[str]) -> None:
         pretty = "json" in flags

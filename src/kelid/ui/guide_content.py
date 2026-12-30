@@ -97,7 +97,7 @@ or <i>no TTL</i>). Hover a key to see its full name.</li>
 <h2>Reading values</h2>
 <p>Click a key to see its value in the right-hand pane. The header shows the key, its type, its size and its TTL.</p>
 <table cellpadding="4">
-<tr><td><b>string</b></td><td>Shown as text. JSON is pretty-printed automatically. Large strings show the first 1 MiB.</td></tr>
+<tr><td><b>string</b></td><td>Shown as text; a JSON object or array opens in the JSON view (a setting). The editor's <b>Format</b> button re-indents JSON; nothing is reformatted on its own. Large strings show the first 1 MiB.</td></tr>
 <tr><td><b>hash</b></td><td>Table of field / value.</td></tr>
 <tr><td><b>list</b></td><td>Table of index / value (first 500 items).</td></tr>
 <tr><td><b>set</b></td><td>Table of members (up to 500).</td></tr>
@@ -152,7 +152,7 @@ Use <i>prod</i> for production servers, so they always stand out.</li>
 <tr><td><b>Ctrl+W</b></td><td>Close the selected connection</td></tr>
 <tr><td><b>Ctrl+E</b></td><td>Edit the selected server</td></tr>
 <tr><td><b>Delete</b></td><td>Delete the selected server</td></tr>
-<tr><td><b>Ctrl+,</b></td><td>Settings: key separator, fold level, keys per SCAN</td></tr>
+<tr><td><b>Ctrl+,</b></td><td>Settings: rows per page, history size, key separator, fold level, keys per SCAN, value font, JSON view</td></tr>
 <tr><td><b>Ctrl+Q</b></td><td>Quit</td></tr>
 <tr><td><b>F1</b></td><td>Open this guide</td></tr>
 <tr><td><b>Ctrl+F</b></td><td>Focus the key pattern box</td></tr>

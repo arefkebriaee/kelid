@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QHBo
                                QPlainTextEdit, QPushButton, 
                                QVBoxLayout, QWidget)
 
+from kelid.ui.layout import value_font
 from kelid.ui import theme
 from kelid.ui.layout import style_combo
 from kelid.ui.stream_widgets import data_table, fill_table
@@ -98,6 +99,9 @@ class AddEntryDialogView(QDialog):
         QShortcut(QKeySequence("Ctrl+Return"), self, activated=self.add.click)
         QShortcut(QKeySequence("Ctrl+Shift+N"), self, activated=self.add_field.click)
         QShortcut(QKeySequence("Ctrl+Delete"), self, activated=self.remove_field.click)
+
+    def set_value_font(self, family: str, size: int) -> None:
+        value_font(self.value, family, size)
 
     def set_presenter(self, presenter) -> None:
         self.presenter = presenter

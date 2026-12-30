@@ -39,6 +39,7 @@ class BrowserView(Protocol):
     def reset_keys(self) -> None: ...
     def set_tree_style(self, separators: list[str], max_level: int, last_part_only: bool, flat: bool,
                        order: bool) -> None: ...   # order: keys may be re-sorted (no scan is adding them)
+    def set_value_font(self, family: str, size: int) -> None: ...
     def add_keys(self, keys: list[bytes], types: list[str], ttls: list[int]) -> None: ...
     def finish_keys(self, sort: str, types: list[str]) -> bool: ...  # True if the view sorted them
     def show_progress(self, loaded: int, dbsize: int | None, scanning: bool, note: str) -> None: ...
@@ -144,6 +145,8 @@ class BrowserPresenter:
         self._connect()
 
     def _on_settings(self, s: Settings) -> None:
+        self._view.set_value_font(s.value_font, s.value_font_size)
+        self._value.set_options(s.rows_per_page, s.json_view, s.decode_escapes)
         self._view.set_tree_style(list(s.key_separator), s.max_fold_level, s.last_part_only, s.flat_view,
                                   not self._scanning)
         if self._open is not None and self._connected:      # the rows moved: put the highlight back on the open key

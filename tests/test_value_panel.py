@@ -73,13 +73,13 @@ def test_empty_string():
 
 
 def test_hash_pages_with_total_and_more():
-    p, v, s = mk(); p.open(b"h"); s.ok(ValueHead(b"h", "hash", -1, 1000))
+    p, v, s = mk(); p.set_options(2, False, True); p.open(b"h"); s.ok(ValueHead(b"h", "hash", -1, 1000))
     assert s.log[-1] == ("page", b"h", "hash", 0)
     s.ok(Page([[b"f", b"v"], [b"g", b"\xff"]], 17, 1000))
     cols, rows, append = v.last("show_table")
     assert cols == ["field", "value"] and rows[1] == ["g", "\\xff"] and not append
     left, badges, more = v.last("set_footer")
-    assert left == "Rows 1–2 of 1,000" and more == "Next 500" and "Order not guaranteed" in badges
+    assert left == "Rows 1–2 of 1,000" and more == "Next 2" and "Order not guaranteed" in badges
     p.on_load_more(); assert s.log[-1] == ("page", b"h", "hash", 17)
     s.ok(Page([[b"z", b"1"]], None, 1000))
     assert v.last("set_footer")[2] == "" and v.last("set_pager") == (True,)
@@ -128,7 +128,9 @@ def test_copy_formats_and_close():
 
 def hash_panel(pages):
     """A hash with the given pages already requested one by one; returns (presenter, view, session)."""
-    p, v, s = mk(); p.open(b"h"); s.ok(ValueHead(b"h", "hash", -1, 99))
+    p, v, s = mk()
+    p.set_options(len(pages[0].rows), False, True)        # one reply fills one page, as with a real server
+    p.open(b"h"); s.ok(ValueHead(b"h", "hash", -1, 99))
     s.ok(pages[0])
     for pg in pages[1:]:
         p.on_load_more(); s.ok(pg)
@@ -140,7 +142,7 @@ def test_prev_and_next_use_the_cache_without_io():
     assert v.last("show_table")[1] == [["c", "3"]]
     n = len(s.log)
     p.on_prev_page(); assert v.last("show_table")[1] == [["a", "1"], ["b", "2"]] and v.last("set_pager") == (False,)
-    assert v.last("set_footer")[2] == "Next 500"           # page 2 is cached
+    assert v.last("set_footer")[2] == "Next 2"             # page 2 is cached
     p.on_load_more(); assert v.last("show_table")[1] == [["c", "3"]]
     p.on_prev_page(); p.on_prev_page()                      # already at the first page: ignored
     assert len(s.log) == n                                  # never re-reads (SCAN order is not stable)
@@ -167,7 +169,7 @@ def test_filter_covers_all_loaded_rows_and_resets():
 
 def test_filter_then_load_more_reapplies():
     p, v, s = hash_panel([Page([[b"alpha", b"1"]], 7, 99)])
-    p.on_filter_changed("alp"); assert v.last("set_footer")[2] == "Load 500 more"
+    p.on_filter_changed("alp"); assert v.last("set_footer")[2] == "Load 1 more"
     p.on_load_more(); s.ok(Page([[b"alps", b"2"]], None, 99))
     assert [r[0] for r in v.last("show_table")[1]] == ["alpha", "alps"]
 
@@ -199,3 +201,62 @@ def test_json_partial_load_is_not_reported_invalid():
     p.on_mode_changed("json")
     assert "can't be checked until the whole value is loaded" in v.last("set_banner")[0]
     assert "Partial" in v.last("set_footer")[1] and "Invalid JSON" not in v.last("set_footer")[1]
+
+
+def test_a_json_value_opens_in_the_json_view_when_the_setting_is_on():
+    raw = b'{"a":"\\u06a9","b":1.10}'
+    for on, mode in ((True, "json"), (False, "text")):
+        p, v, s = mk()
+        p.set_options(500, on, True)
+        p.open(b"k"); s.ok(ValueHead(b"k", "string", -1, len(raw))); s.ok(raw)
+        assert v.last("set_controls")[1] == mode
+    for other in (b"12", b"{broken", b"plain"):
+        p, v, s = mk()
+        p.set_options(500, True, True)
+        p.open(b"k"); s.ok(ValueHead(b"k", "string", -1, len(other))); s.ok(other)
+        assert v.last("set_controls")[1] == "text"
+
+
+def test_the_escape_setting_changes_only_what_is_shown():
+    raw = b'{"a":"\\u06a9","b":1.10}'
+    p, v, s = mk()
+    p.set_options(500, True, True)
+    p.open(b"k"); s.ok(ValueHead(b"k", "string", -1, len(raw))); s.ok(raw)
+    assert "\u06a9" in v.last("show_text")[0]
+    n = len(s.log)
+    p.set_options(500, True, False)
+    assert v.last("show_text")[0] == '{\n  "a": "\\u06a9",\n  "b": 1.10\n}'
+    p.on_minify_toggled(True)
+    assert v.last("show_text")[0] == raw.decode()
+    assert len(s.log) == n and p._data == raw                    # no read, and the bytes are the stored ones
+
+
+def test_changing_rows_per_page_reads_an_open_collection_again():
+    p, v, s = mk()
+    p.open(b"h"); s.ok(ValueHead(b"h", "hash", -1, 2)); s.ok(Page([[b"f", b"v"]], None, 1))
+    p.set_options(50, False, True)
+    assert s.log[-1] == ("open", b"h")
+
+
+def test_a_reply_larger_than_a_page_is_cut_into_pages_without_reading_again():
+    p, v, s = mk()
+    p.set_options(50, False, True)
+    p.open(b"h"); s.ok(ValueHead(b"h", "hash", -1, 120))
+    s.ok(Page([[b"f%d" % i, b"v"] for i in range(120)], None, 120))     # a small hash arrives in one reply
+    shown = lambda: v.last("show_table")[1]
+    assert len(shown()) == 50 and v.last("set_footer")[2] == "Next 50"
+    n = len(s.log)
+    p.on_load_more(); assert shown()[0][0] == "f50" and len(shown()) == 50
+    p.on_load_more(); assert shown()[0][0] == "f100" and len(shown()) == 20 and v.last("set_footer")[2] == ""
+    p.on_prev_page(); assert shown()[0][0] == "f50"
+    assert len(s.log) == n
+
+
+def test_pages_stay_in_step_when_a_reply_is_a_little_larger_than_asked():
+    p, v, s = mk()
+    p.set_options(50, False, True)
+    p.open(b"s"); s.ok(ValueHead(b"s", "set", -1, 130))
+    s.ok(Page([[b"m%d" % i] for i in range(52)], 7, 130))
+    p.on_load_more()                                                    # 2 rows are waiting: read the rest first
+    s.ok(Page([[b"m%d" % i] for i in range(52, 104)], 9, 130))
+    assert [r[0] for r in v.last("show_table")[1]][::49] == ["m50", "m99"]

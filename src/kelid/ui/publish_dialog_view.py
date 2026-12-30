@@ -6,6 +6,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QButtonGroup, QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton,
                                QVBoxLayout, QWidget)
 
+from kelid.ui.layout import value_font
 from kelid.ui import theme
 
 
@@ -72,6 +73,9 @@ class PublishDialogView(QDialog):
         self.publish.clicked.connect(lambda: self.presenter.on_publish())
         self.close_btn.clicked.connect(lambda: self.presenter.on_close())
         QShortcut(QKeySequence("Ctrl+Return"), self, activated=self.publish.click)
+
+    def set_value_font(self, family: str, size: int) -> None:
+        value_font(self.message, family, size)
 
     def set_presenter(self, presenter) -> None:
         self.presenter = presenter
