@@ -24,6 +24,8 @@ from kelid.services.session import Session
 from kelid.services.settings_store import LiveSettings, SettingsStore
 from kelid.ui.settings_dialog_presenter import SettingsDialogPresenter
 from kelid.ui.settings_dialog_view import SettingsDialogView
+from kelid.ui.shortcuts_dialog_presenter import ShortcutsDialogPresenter
+from kelid.ui.shortcuts_dialog_view import ShortcutsDialogView
 from kelid.services.update_download import HttpsDownloader
 from kelid.services.update_fetcher import HttpsFetcher
 from kelid.services.update_health import UpdateHealth
@@ -275,6 +277,16 @@ def main() -> int:
         presenter.on_opened()
         view.exec()
 
+    def open_shortcuts() -> None:
+        active = QApplication.activeWindow() or window       # over whichever window asked for it
+        if isinstance(active, ShortcutsDialogView):
+            return
+        view = ShortcutsDialogView(active)
+        presenter = ShortcutsDialogPresenter(view)
+        view.set_presenter(presenter)
+        view.exec()
+        view.deleteLater()
+
     def open_guide() -> None:
         view = GuideView(window)
         gp = GuidePresenter(view)
@@ -309,7 +321,7 @@ def main() -> int:
         dp.on_opened()
         view.exec()
 
-    presenter = MainWindowPresenter(window, store, secrets, open_dialog, open_browser, open_guide, open_updates, kelid.__version__, open_databases, open_settings)
+    presenter = MainWindowPresenter(window, store, secrets, open_dialog, open_browser, open_guide, open_updates, kelid.__version__, open_databases, open_settings, open_shortcuts)
     window.set_presenter(presenter)
     presenter.on_opened()
     window.show()

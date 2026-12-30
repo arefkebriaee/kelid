@@ -59,7 +59,8 @@ class MainWindowPresenter:
                  open_dialog: DialogOpener, open_browser: BrowserOpener,
                  open_guide: Callable[[], None] = lambda: None, open_updates: Callable[[], None] = lambda: None,
                  version: str = "", open_databases: DatabasesOpener = lambda *a: None,
-                 open_settings: Callable[[], None] = lambda: None):
+                 open_settings: Callable[[], None] = lambda: None,
+                 open_shortcuts: Callable[[], None] = lambda: None):
         self._view = view
         self._store = store
         self._secrets = secrets
@@ -70,6 +71,7 @@ class MainWindowPresenter:
         self._version = version
         self._open_databases = open_databases
         self._open_settings = open_settings
+        self._open_shortcuts = open_shortcuts
         self._profiles: list[ConnectionProfile] = []
         self._selected: str | None = None
         self._open: dict[str, BrowserPresenter] = {}
@@ -90,6 +92,9 @@ class MainWindowPresenter:
 
     def on_show_settings(self) -> None:
         self._open_settings()
+
+    def on_show_shortcuts(self) -> None:
+        self._open_shortcuts()
 
     def on_show_guide(self) -> None:
         self._open_guide()

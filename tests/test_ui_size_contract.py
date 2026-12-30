@@ -25,6 +25,8 @@ from kelid.ui.main_window_presenter import ServerRow
 from kelid.ui.main_window_view import MainWindowView
 from kelid.ui.server_dialog_view import ServerDialogView
 from kelid.ui.settings_dialog_view import SettingsDialogView
+from kelid.ui.shortcuts_dialog_presenter import ShortcutsDialogPresenter
+from kelid.ui.shortcuts_dialog_view import ShortcutsDialogView
 from kelid.ui.update_banner_view import UpdateBannerView
 from kelid.ui.update_dialog_view import UpdateDialogView
 
@@ -108,6 +110,10 @@ def _views(app):
     st.show_page("editor")
     st.resize(*T.MIN_SETTINGS_DIALOG)
     out["settings"] = st
+    sc = ShortcutsDialogView()
+    sc.set_presenter(ShortcutsDialogPresenter(sc))
+    sc.resize(*T.MIN_SHORTCUTS_DIALOG)
+    out["shortcuts"] = sc
     g = GuideView()
     g.set_presenter(P())
     g.set_topics(["Start", "Shortcuts"])
@@ -228,6 +234,8 @@ def test_windows_have_minimum_sizes(views):
     assert (d.minimumWidth(), d.minimumHeight()) == T.MIN_SERVER_DIALOG
     st = views["settings"]
     assert (st.minimumWidth(), st.minimumHeight()) == T.MIN_SETTINGS_DIALOG
+    sc = views["shortcuts"]
+    assert (sc.minimumWidth(), sc.minimumHeight()) == T.MIN_SHORTCUTS_DIALOG
     g = views["guide"]
     assert (g.minimumWidth(), g.minimumHeight()) == T.MIN_GUIDE_DIALOG
     assert views["command_log"].minimumWidth() >= T.MIN_LOG_W

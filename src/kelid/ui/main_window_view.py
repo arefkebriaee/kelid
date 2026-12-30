@@ -7,7 +7,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPen, QPixmap
+from PySide6.QtGui import (QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPen, QPixmap,
+                           QShortcut)
 from PySide6.QtWidgets import (QLabel, QMainWindow, QMenu, QMessageBox, QSplitter, QStackedWidget,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
@@ -87,12 +88,22 @@ class MainWindowView(QMainWindow):
         self.updates_action = QAction("Check for &updates…", self)
         help_menu = self.menuBar().addMenu("&Help")
         help_menu.addAction(self.guide_action)
+        self.shortcuts_action = QAction("&Keyboard shortcuts\tCtrl+?", self)     # the keys are bound below
+        # Ctrl with the "?" key, Shift or not. "?" reaches Qt differently by platform and layout; if two forms
+        # match one press, Qt says "ambiguous"
+        for sequence in ("Ctrl+/", "Ctrl+?", "Ctrl+Shift+?", "Ctrl+Shift+/"):
+            keys = QShortcut(QKeySequence(sequence), self)
+            keys.setContext(Qt.ShortcutContext.ApplicationShortcut)                  # also in the Pub/Sub window
+            keys.activated.connect(self.shortcuts_action.trigger)
+            keys.activatedAmbiguously.connect(self.shortcuts_action.trigger)
+        help_menu.addAction(self.shortcuts_action)
         help_menu.addAction(self.updates_action)
         self.about_action = QAction("&About Kelid", self)
         help_menu.addSeparator()
         help_menu.addAction(self.about_action)
         self.about_action.triggered.connect(lambda: self.presenter.on_show_about())
         self.guide_action.triggered.connect(lambda: self.presenter.on_show_guide())
+        self.shortcuts_action.triggered.connect(lambda: self.presenter.on_show_shortcuts())
         self.updates_action.triggered.connect(lambda: self.presenter.on_show_updates())
 
         self.add_action.triggered.connect(lambda: self.presenter.on_add_server())

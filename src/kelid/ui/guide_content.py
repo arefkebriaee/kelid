@@ -1,6 +1,20 @@
 """User guide text (plain data, no Qt). Each topic is (title, HTML body)."""
 from __future__ import annotations
 
+from html import escape
+
+from kelid.ui.shortcuts_content import GROUPS, keys_text
+
+
+def _shortcuts_html() -> str:
+    parts = ["<h2>Keyboard shortcuts</h2><p>Press <b>Ctrl+?</b> at any time to see this list in a window.</p>"]
+    for area, rows in GROUPS:
+        parts.append(f"<h3>{escape(area)}</h3><table cellpadding=\"4\">")
+        parts += [f"<tr><td><b>{escape(keys_text(k))}</b></td><td>{escape(text)}</td></tr>" for k, text in rows]
+        parts.append("</table>")
+    return "".join(parts)
+
+
 TOPICS: list[tuple[str, str]] = [
     ("Welcome", """
 <h2>Welcome to Kelid</h2>
@@ -144,34 +158,7 @@ Use <i>prod</i> for production servers, so they always stand out.</li>
 </ul>
 <p>Scanning a very large production database still costs the server some work. Prefer narrow patterns there.</p>
 """),
-    ("Keyboard shortcuts", """
-<h2>Keyboard shortcuts</h2>
-<table cellpadding="4">
-<tr><td><b>Ctrl+N</b></td><td>Add server</td></tr>
-<tr><td><b>Ctrl+O</b></td><td>Open (connect to) the selected server</td></tr>
-<tr><td><b>Ctrl+W</b></td><td>Close the selected connection</td></tr>
-<tr><td><b>Ctrl+E</b></td><td>Edit the selected server</td></tr>
-<tr><td><b>Delete</b></td><td>Delete the selected server</td></tr>
-<tr><td><b>Ctrl+,</b></td><td>Settings: rows per page, history size, key separator, fold level, keys per SCAN, value font, JSON view</td></tr>
-<tr><td><b>Ctrl+Q</b></td><td>Quit</td></tr>
-<tr><td><b>F1</b></td><td>Open this guide</td></tr>
-<tr><td><b>Ctrl+F</b></td><td>Focus the key pattern box</td></tr>
-<tr><td><b>Enter</b></td><td>Scan (in the pattern box)</td></tr>
-<tr><td><b>F5, Ctrl+R</b></td><td>Refresh the key list (while the reconnect banner shows, they mean Retry now)</td></tr>
-<tr><td><b>Shift+F5</b></td><td>Reload the open value from the server</td></tr>
-<tr><td><b>Ctrl+Shift+L</b></td><td>Show or hide the command log (View menu)</td></tr>
-<tr><td><b>Esc</b></td><td>Clear the pattern; press again to move to the key tree</td></tr>
-<tr><td><b>↑ ↓</b></td><td>Move through keys</td></tr>
-<tr><td><b>→ / ←</b></td><td>Open / close a folder</td></tr>
-<tr><td><b>Enter, Space</b></td><td>Open or close the selected folder</td></tr>
-<tr><td><b>Ctrl+C</b></td><td>Copy the selected key's name</td></tr>
-<tr><td><b>Ctrl+Shift+N</b></td><td>Stream: add an entry (in the dialog: add a field)</td></tr>
-<tr><td><b>Ctrl+Delete</b></td><td>Stream: delete the selected entry (in the dialog: remove the field)</td></tr>
-<tr><td><b>Ctrl+Shift+A</b></td><td>Stream: acknowledge the selected pending entries</td></tr>
-<tr><td><b>Ctrl+M</b></td><td>Pub/Sub window: publish a message</td></tr>
-<tr><td><b>Ctrl+Return</b></td><td>Add or publish from its dialog</td></tr>
-</table>
-"""),
+    ("Keyboard shortcuts", _shortcuts_html()),
     ("Troubleshooting", """
 <h2>Troubleshooting</h2>
 <p>If a server cannot connect, its panel shows what went wrong and a <b>Retry</b> button; the sidebar shows a red note.</p>
