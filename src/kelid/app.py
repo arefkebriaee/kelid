@@ -19,7 +19,11 @@ from kelid.services.host_key_policy import HostKeyPolicy
 from kelid.services.known_hosts import KnownHosts
 from kelid.services.profile_store import ProfileStore
 from kelid.services.secret_store import KeyringSecretStore
+from kelid.services.private_dir import ensure_private_dir
 from kelid.services.session import Session
+from kelid.services.settings_store import LiveSettings, SettingsStore
+from kelid.ui.settings_dialog_presenter import SettingsDialogPresenter
+from kelid.ui.settings_dialog_view import SettingsDialogView
 from kelid.services.update_download import HttpsDownloader
 from kelid.services.update_fetcher import HttpsFetcher
 from kelid.services.update_health import UpdateHealth
@@ -82,6 +86,9 @@ def main() -> int:
     app.setStyleSheet(QSS)
     store, secrets, run_async, watch = ProfileStore(), KeyringSecretStore(), QtAsync(), QtWatch()
     scheduler = QtScheduler()
+    for folder in (store.path.parent, store.path.parent / "history"):
+        ensure_private_dir(folder)
+    settings = LiveSettings(SettingsStore(store.path.parent / "settings.json"))
     audit = FileAuditSink(store.path.parent / "audit.log") if hasattr(store, "path") else None
     window = MainWindowView()
     known_hosts = KnownHosts(store.path.parent / "known_hosts")
@@ -251,11 +258,18 @@ def main() -> int:
 
         bp = BrowserPresenter(view, session, watch, profile, events, vp, lp, scheduler,
                               editor=edit, key_ops=key_op, bulk=bulk, console=open_console, console_close=close_console,
-                              pubsub=open_pubsub, pubsub_close=close_pubsub)
+                              pubsub=open_pubsub, pubsub_close=close_pubsub, settings=settings)
         view.set_presenter(bp)
         window.add_panel(profile.id, view)
         bp.on_opened()
         return bp
+
+    def open_settings() -> None:
+        view = SettingsDialogView(window)
+        presenter = SettingsDialogPresenter(view, settings)
+        view.set_presenter(presenter)
+        presenter.on_opened()
+        view.exec()
 
     def open_guide() -> None:
         view = GuideView(window)
@@ -291,10 +305,12 @@ def main() -> int:
         dp.on_opened()
         view.exec()
 
-    presenter = MainWindowPresenter(window, store, secrets, open_dialog, open_browser, open_guide, open_updates, kelid.__version__, open_databases)
+    presenter = MainWindowPresenter(window, store, secrets, open_dialog, open_browser, open_guide, open_updates, kelid.__version__, open_databases, open_settings)
     window.set_presenter(presenter)
     presenter.on_opened()
     window.show()
+    if settings.notice:
+        window.show_message(settings.notice)
     app.aboutToQuit.connect(lambda: health.mark_healthy(kelid.__version__))     # a clean quit is not a crash
     QTimer.singleShot(15000, lambda: health.mark_healthy(kelid.__version__))    # the window stayed up: healthy
     if restored is not None:

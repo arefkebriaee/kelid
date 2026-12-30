@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from typing import Callable, Protocol
 
 from kelid.domain.profile import ConnectionProfile
+from kelid.domain.settings import Settings
+from kelid.services.settings_store import LiveSettings
 from kelid.services.connection_tester import classify_error
 from kelid.services.reconnect import ConnectionLost, ConnState, ConnStatus, Scheduler
 from kelid.domain.decoders import escape_name
@@ -34,6 +37,8 @@ class BrowserView(Protocol):
     def shown_count(self) -> int: ...
     def set_pattern(self, text: str) -> None: ...
     def reset_keys(self) -> None: ...
+    def set_tree_style(self, separators: list[str], max_level: int, last_part_only: bool, flat: bool,
+                       order: bool) -> None: ...   # order: keys may be re-sorted (no scan is adding them)
     def add_keys(self, keys: list[bytes], types: list[str], ttls: list[int]) -> None: ...
     def finish_keys(self, sort: str, types: list[str]) -> bool: ...  # True if the view sorted them
     def show_progress(self, loaded: int, dbsize: int | None, scanning: bool, note: str) -> None: ...
@@ -77,9 +82,12 @@ class BrowserPresenter:
                  editor: Callable[..., None] | None = None, key_ops: Callable[..., None] | None = None,
                  bulk: Callable[..., None] | None = None, console: Callable[[], None] | None = None,
                  console_close: Callable[[], None] | None = None,
-                 pubsub: Callable[[], None] | None = None, pubsub_close: Callable[[], None] | None = None):
+                 pubsub: Callable[[], None] | None = None, pubsub_close: Callable[[], None] | None = None,
+                 settings: LiveSettings | None = None):
         self._view = view
         self._log = log
+        self._settings = settings
+        self._unsubscribe: Callable[[], None] = lambda: None
         self._editor = editor          # editor(EditRequest, on_done): opens the editor / creator / delete flow
         self._key_ops = key_ops        # key_ops(op, key, type, on_done): rename / ttl / delete of the open key
         self._console, self._console_close = console, console_close   # the console window: open / close
@@ -130,7 +138,27 @@ class BrowserPresenter:
         self._view.set_identity(p.name, p.env, p.effective_color(), f"{p.host}:{p.port}", p.tls and p.tls_skip_verify)
         if self._log:
             self._log.on_opened()
+        if self._settings is not None:
+            self._unsubscribe = self._settings.subscribe(self._on_settings)
+            self._on_settings(self._settings.current)
         self._connect()
+
+    def _on_settings(self, s: Settings) -> None:
+        self._view.set_tree_style(list(s.key_separator), s.max_fold_level, s.last_part_only, s.flat_view,
+                                  not self._scanning)
+        if self._open is not None and self._connected:      # the rows moved: put the highlight back on the open key
+            meta = self._view.select_key(self._open[0], False)
+            if not meta:
+                self._view.show_selected(f"{escape_name(self._open[0])}  ·  not in the list")
+
+    def on_flat_toggled(self, on: bool) -> None:
+        if self._settings is None:
+            return
+        try:
+            self._settings.update(replace(self._settings.current, flat_view=on))
+        except OSError as exc:
+            self._view.show_notice(f"Could not save the setting: {exc}")
+            self._on_settings(self._settings.current)       # the button goes back to what is shown
 
     def on_retry_clicked(self) -> None:
         if not self._connected and not self._closed:
@@ -304,6 +332,7 @@ class BrowserPresenter:
     def on_closed(self) -> None:
         self._closed = True
         self._gen += 1
+        self._unsubscribe()
         if self._console_close is not None:
             self._console_close()
         if self._pubsub_close is not None:
@@ -471,7 +500,7 @@ class BrowserPresenter:
 
     def _request(self, cursor: int, gen: int) -> None:
         match = self._pattern or None
-        self._watch(self._session.scan_page(cursor, match, PAGE_COUNT), lambda r: self._on_page(r, gen))
+        self._watch(self._session.scan_page(cursor, match, self._settings.current.scan_count if self._settings else PAGE_COUNT), lambda r: self._on_page(r, gen))
 
     def _on_page(self, result: object, gen: int) -> None:
         if gen != self._gen or self._closed:

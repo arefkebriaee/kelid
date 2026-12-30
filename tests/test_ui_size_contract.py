@@ -24,6 +24,7 @@ from kelid.ui.guide_view import GuideView
 from kelid.ui.main_window_presenter import ServerRow
 from kelid.ui.main_window_view import MainWindowView
 from kelid.ui.server_dialog_view import ServerDialogView
+from kelid.ui.settings_dialog_view import SettingsDialogView
 from kelid.ui.update_banner_view import UpdateBannerView
 from kelid.ui.update_dialog_view import UpdateDialogView
 
@@ -100,6 +101,12 @@ def _views(app):
     d.set_presenter(P())
     d.resize(*T.MIN_SERVER_DIALOG)
     out["server_dialog"] = d
+    st = SettingsDialogView()
+    st.set_presenter(P())
+    st.set_fold_choices([("Unlimited", 0)])
+    st.show_problem("Keys per SCAN must be a number from 100 to 10,000.")
+    st.resize(*T.MIN_SETTINGS_DIALOG)
+    out["settings"] = st
     g = GuideView()
     g.set_presenter(P())
     g.set_topics(["Start", "Shortcuts"])
@@ -218,6 +225,8 @@ def test_windows_have_minimum_sizes(views):
     assert (views["main@min"].minimumWidth(), views["main@min"].minimumHeight()) == T.MIN_WINDOW
     d = views["server_dialog"]
     assert (d.minimumWidth(), d.minimumHeight()) == T.MIN_SERVER_DIALOG
+    st = views["settings"]
+    assert (st.minimumWidth(), st.minimumHeight()) == T.MIN_SETTINGS_DIALOG
     g = views["guide"]
     assert (g.minimumWidth(), g.minimumHeight()) == T.MIN_GUIDE_DIALOG
     assert views["command_log"].minimumWidth() >= T.MIN_LOG_W

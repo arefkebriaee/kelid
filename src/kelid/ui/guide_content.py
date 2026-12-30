@@ -69,7 +69,7 @@ Click another to switch to it. The key list reloads for that database.</li>
 <p>Kelid lists keys with <code>SCAN</code>, in pages, so it never blocks the server (unlike <code>KEYS *</code>).</p>
 <h3>The tree</h3>
 <ul>
-<li>Keys are grouped into folders by the <b>colon</b> (<code>:</code>) in their names: <code>user:42:profile</code>
+<li>Keys are grouped into folders by the <b>key separator</b> in their names, a colon (<code>:</code>) unless you change it in <b>Servers › Settings…</b> (the <b>Flat</b> button shows no folders): <code>user:42:profile</code>
 becomes <i>user › 42 › profile</i>. The pill on a folder is how many keys are inside.</li>
 <li>Click a folder (or press Enter, Space or Right) to open it; Left closes it.</li>
 <li>A folder shown as <i>(empty)</i> means that part of the key name is empty, for example <code>a::b</code>.</li>
@@ -152,6 +152,7 @@ Use <i>prod</i> for production servers, so they always stand out.</li>
 <tr><td><b>Ctrl+W</b></td><td>Close the selected connection</td></tr>
 <tr><td><b>Ctrl+E</b></td><td>Edit the selected server</td></tr>
 <tr><td><b>Delete</b></td><td>Delete the selected server</td></tr>
+<tr><td><b>Ctrl+,</b></td><td>Settings: key separator, fold level, keys per SCAN</td></tr>
 <tr><td><b>Ctrl+Q</b></td><td>Quit</td></tr>
 <tr><td><b>F1</b></td><td>Open this guide</td></tr>
 <tr><td><b>Ctrl+F</b></td><td>Focus the key pattern box</td></tr>

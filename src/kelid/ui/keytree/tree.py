@@ -5,7 +5,9 @@ ref >= 0 is a folder id, ref < 0 is a leaf (~ref = key id). Children keep arriva
 """
 from __future__ import annotations
 
+import re
 from array import array
+from dataclasses import dataclass
 
 CHUNK = 65536
 TYPES = ("string", "hash", "list", "set", "zset", "stream", "other")
@@ -56,23 +58,50 @@ class _Node:
         self.cnt = 0
 
 
+@dataclass(frozen=True)
+class TreeStyle:
+    """How key names become folders (FR-KEY-005, -030). Display only: the stored names are never changed."""
+    separators: tuple[bytes, ...] = (b":",)
+    max_level: int = 0               # most folders on top of each other; 0 = unlimited
+    last_part_only: bool = True
+    flat: bool = False
+
+
 class MemTree:
-    def __init__(self, delim: bytes = b":"):
-        self.delim = delim
+    def __init__(self, style: TreeStyle = TreeStyle()):
+        self.style = style
+        seps = () if style.flat else style.separators
+        self._one = seps[0] if len(seps) == 1 else None
+        self._many = re.compile(b"|".join(map(re.escape, seps))) if len(seps) > 1 else None
         self.store = KeyStore()
         self.type_codes = array("b")
         self.ttls = array("l")
         self.nodes = [_Node(b"", 0, 0)]
         self.type_count = [0] * len(TYPES)
 
+    def split(self, key: bytes) -> list[bytes]:
+        """Folder names, then what is left of the name (which keeps any separators past the fold level)."""
+        limit = self.style.max_level
+        if self._one:
+            return key.split(self._one, limit or -1)
+        if self._many:
+            return self._many.split(key, limit)      # re: maxsplit 0 = unlimited
+        return [key]
+
+    def leaf_name(self, key: bytes) -> bytes:
+        """What a key shows under its folder; the whole name if nothing is left after the last separator."""
+        if self.style.flat or not self.style.last_part_only:
+            return key
+        return self.split(key)[-1] or key
+
     def add_keys(self, keys, types=None, ttls=None, group: bool = False) -> set:
         """`group` puts every key under a root folder named after its type (the real key stays in the store)."""
         dirty = set()
-        nodes, store, d = self.nodes, self.store, self.delim
+        nodes, store = self.nodes, self.store
         for i, key in enumerate(keys):
             node, fid = nodes[0], 0
             code = _TCODE.get(types[i], 6) if types else 6
-            segs = key.split(d) if d else [key]
+            segs = self.split(key)
             if group:
                 segs.insert(0, TYPES[code].encode())
             for s in segs[:-1]:
@@ -119,7 +148,7 @@ class MemTree:
 
     def find(self, key: bytes, group: bool = False):
         """Where `key` sits: (folder ids from the root down, index among the last folder's children), or None."""
-        segs = key.split(self.delim) if self.delim else [key]
+        segs = self.split(key)
         for head in ([t.encode() for t in TYPES] if group else [None]):
             path = segs[:-1] if head is None else [head] + segs[:-1]
             fid, chain = 0, []
@@ -159,12 +188,12 @@ class MemTree:
 
     def sorted_copy(self) -> "MemTree":
         order = sorted(range(self.store.n), key=self.store.get)
-        t = MemTree(self.delim)
+        t = MemTree(self.style)
         keys = [self.store.get(i) for i in order]
         t.add_keys(keys, [TYPES[self.type_codes[i]] for i in order], [self.ttls[i] for i in order])
         return t
 
-    def rebuilt(self, order: bool, types: frozenset | set, group: bool) -> "MemTree":
+    def rebuilt(self, order: bool, types: frozenset | set, group: bool, style: TreeStyle | None = None) -> "MemTree":
         """A new tree with only the wanted types, optionally grouped under type folders and sorted."""
         tc = self.type_codes
         ids = [i for i in range(self.store.n) if not types or TYPES[tc[i]] in types]
@@ -172,7 +201,7 @@ class MemTree:
             ids.sort(key=(lambda i: (tc[i], self.store.get(i))) if group else self.store.get)
         elif group:
             ids.sort(key=tc.__getitem__)  # stable: keeps scan order inside a group
-        t = MemTree(self.delim)
+        t = MemTree(style or self.style)
         for lo in range(0, len(ids), 20_000):
             part = ids[lo:lo + 20_000]
             t.add_keys([self.store.get(i) for i in part], [TYPES[tc[i]] for i in part],

@@ -58,7 +58,8 @@ class MainWindowPresenter:
     def __init__(self, view: MainWindowView, store: ProfileStore, secrets: SecretStore,
                  open_dialog: DialogOpener, open_browser: BrowserOpener,
                  open_guide: Callable[[], None] = lambda: None, open_updates: Callable[[], None] = lambda: None,
-                 version: str = "", open_databases: DatabasesOpener = lambda *a: None):
+                 version: str = "", open_databases: DatabasesOpener = lambda *a: None,
+                 open_settings: Callable[[], None] = lambda: None):
         self._view = view
         self._store = store
         self._secrets = secrets
@@ -68,6 +69,7 @@ class MainWindowPresenter:
         self._open_updates = open_updates
         self._version = version
         self._open_databases = open_databases
+        self._open_settings = open_settings
         self._profiles: list[ConnectionProfile] = []
         self._selected: str | None = None
         self._open: dict[str, BrowserPresenter] = {}
@@ -85,6 +87,9 @@ class MainWindowPresenter:
 
     def on_add_server(self) -> None:
         self._open_dialog(None, self._after_save)
+
+    def on_show_settings(self) -> None:
+        self._open_settings()
 
     def on_show_guide(self) -> None:
         self._open_guide()

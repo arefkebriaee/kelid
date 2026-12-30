@@ -20,11 +20,6 @@ def _disp(b: bytes) -> str:
     return escape_name(b)
 
 
-def _leaf_name(key: bytes, delim: bytes) -> bytes:
-    i = key.rfind(delim) if delim else -1
-    return key[i + 1:] if i >= 0 and i + 1 < len(key) else key
-
-
 class _Seg:
     __slots__ = ("fid", "lo", "hi", "depth", "start")
 
@@ -99,15 +94,14 @@ class FlatTreeModel(QAbstractItemModel):
             return None
         si, g, cr = self._locate(index.row())
         ref, name, aux = self.t.child(g.fid, cr)
-        d = self.t.delim
         if role == Qt.ItemDataRole.ToolTipRole:
             return plain_tip(_disp(name)) if ref < 0 else None
         if role == Qt.ItemDataRole.DisplayRole:
-            return _disp(name) if ref >= 0 else _disp(_leaf_name(name, d))
+            return _disp(name) if ref >= 0 else _disp(self.t.leaf_name(name))
         if ref >= 0:
             return (_disp(name), True, aux, None, 0, g.depth, ref in self.expanded, None)
         typ, ttl = self.t.meta(~ref)
-        return (_disp(_leaf_name(name, d)), False, 0, typ, ttl, g.depth, False, name)
+        return (_disp(self.t.leaf_name(name)), False, 0, typ, ttl, g.depth, False, name)
 
     # ---- expansion
     def is_folder(self, row):

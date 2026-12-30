@@ -74,6 +74,8 @@ class MainWindowView(QMainWindow):
         for a in (self.add_action, self.open_action, self.close_action, self.edit_action, self.delete_action):
             menu.addAction(a)
         menu.addSeparator()
+        self.settings_action = QAction("Se&ttings…", self, shortcut="Ctrl+,")
+        menu.addAction(self.settings_action)
         menu.addAction(quit_action)
         quit_action.triggered.connect(self.close)
         self.log_action = QAction("&Command log", self, shortcut="Ctrl+Shift+L")
@@ -94,6 +96,7 @@ class MainWindowView(QMainWindow):
         self.updates_action.triggered.connect(lambda: self.presenter.on_show_updates())
 
         self.add_action.triggered.connect(lambda: self.presenter.on_add_server())
+        self.settings_action.triggered.connect(lambda: self.presenter.on_show_settings())
         self.open_action.triggered.connect(lambda: self.presenter.on_open_server())
         self.databases_action.triggered.connect(lambda: self.presenter.on_choose_databases())
         self.show_all_dbs_action.triggered.connect(lambda: self.presenter.on_show_all_databases())

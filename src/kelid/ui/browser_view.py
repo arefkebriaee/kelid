@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QComboBox, QFrame, QMenu, QHBoxLayout, QLabel, QL
 
 import html
 
-from kelid.ui.keytree.tree import TYPES
+from kelid.ui.keytree.tree import TYPES, TreeStyle
 from kelid.ui.command_log_view import CommandLogView
 from kelid.ui.keytree.widget import KeyTreeWidget
 from kelid.ui.safe_text import plain_labels
@@ -45,6 +45,9 @@ class BrowserView(QWidget):
         self.sort_combo.setAccessibleName("Sort keys")
         self.sort_label = QLabel("Sort", objectName="muted")
         self.sort_label.setBuddy(self.sort_combo)
+        self.flat_btn = QPushButton("Flat", objectName="segBtn", checkable=True)
+        self.flat_btn.setAccessibleName("Flat list")
+        self.flat_btn.setToolTip("Show keys as a flat list, without folders")
         self.chip_bar = QWidget(objectName="typeChipBar")
         chips = QHBoxLayout(self.chip_bar)
         chips.setContentsMargins(0, 0, 0, 0)
@@ -76,6 +79,7 @@ class BrowserView(QWidget):
         bar.addWidget(self.pattern, 1)
         bar.addWidget(self.sort_label)
         bar.addWidget(self.sort_combo)
+        bar.addWidget(self.flat_btn)
         bar.addWidget(self.scan_btn)
         bar.addWidget(self.stop_btn)
 
@@ -248,6 +252,7 @@ class BrowserView(QWidget):
         self.stop_btn.clicked.connect(lambda: self.presenter.on_stop_clicked())
         self.clear_btn.clicked.connect(lambda: self.presenter.on_empty_action())
         self.sort_combo.activated.connect(lambda i: self.presenter.on_sort_changed(self.sort_combo.itemData(i)))
+        self.flat_btn.clicked.connect(lambda on: self.presenter.on_flat_toggled(on))
         self.retry_btn.clicked.connect(lambda: self.presenter.on_retry_clicked())
         self.keys.key_selected.connect(lambda k, t, ttl: self.presenter.on_key_selected(k, t, ttl))
         self.keys.key_reclicked.connect(lambda k: self.presenter.on_key_clicked(k))
@@ -351,6 +356,11 @@ class BrowserView(QWidget):
             c.blockSignals(False)
             c.setText(f"{t}  {n:,}" if n else t)
             c.setEnabled(bool(n) or t in active)
+
+    def set_tree_style(self, separators: list[str], max_level: int, last_part_only: bool, flat: bool,
+                       order: bool) -> None:
+        self.flat_btn.setChecked(flat)
+        self.keys.set_style(TreeStyle(tuple(s.encode("utf-8") for s in separators), max_level, last_part_only, flat), order)
 
     def apply_view(self, sort: str, types: list[str], order: bool) -> bool:
         return self.keys.apply_view(sort, types, order)

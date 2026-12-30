@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableView
 
 from kelid.ui.keytree.delegate import RowDelegate
 from kelid.ui.keytree.model import ROLE_ROW, FlatTreeModel
-from kelid.ui.keytree.tree import TYPES, MemTree
+from kelid.ui.keytree.tree import TYPES, MemTree, TreeStyle
 
 DIFF_LIMIT = 300_000   # compare old and new key sets only up to this many keys
 SORT_LIMIT = 300_000  # rebuild in sorted order only up to this many keys (blocks the UI briefly)
@@ -20,7 +20,8 @@ class KeyTreeWidget(QTableView):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._src = self._tree = MemTree()
+        self._style = TreeStyle()
+        self._src = self._tree = MemTree(self._style)
         self._sort, self._types = "alpha", set()
         self._model = FlatTreeModel(self._tree, self)
         self._dirty: set[int] = set()
@@ -49,7 +50,7 @@ class KeyTreeWidget(QTableView):
 
     # ---- API used by the browser view
     def clear_keys(self) -> None:
-        self._src = self._tree = MemTree()
+        self._src = self._tree = MemTree(self._style)
         self._dirty.clear()
         self._model.set_tree(self._tree)
 
@@ -64,9 +65,20 @@ class KeyTreeWidget(QTableView):
         if not self._pub.isActive():
             self._pub.start()
 
+    def set_style(self, style: TreeStyle, order: bool) -> None:
+        """Regroup the loaded keys under the new folder rules; no rescan."""
+        if style == self._style:
+            return
+        self._style = style
+        self._pub.stop()
+        self._src = self._src.rebuilt(False, set(), False, style)
+        if self._stage is not None:
+            self._stage = self._stage.rebuilt(False, set(), False, style)
+        self.apply_view(self._sort, self._types, order)
+
     # ---- refresh: build the new tree off screen, swap it in one step -----------------
     def begin_staging(self) -> None:
-        self._stage = MemTree()
+        self._stage = MemTree(self._style)
 
     def stage_keys(self, keys, types, ttls) -> None:
         if self._stage is not None:
